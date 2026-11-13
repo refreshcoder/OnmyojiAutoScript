@@ -88,6 +88,8 @@ class ShareConfig(ConfigBase):
     share_star: ShareStar = Field(default=ShareStar.STAR_5_6, description='md_share_star_help')
     # “只召唤并分享”模式下，两次运行之间的间隔（分钟）
     interval: int = Field(default=5, ge=1, le=180, description='md_share_interval_help')
+    # 最长运行次数：每天（服务器日）成功分享的最大次数，0=不限；达到后不再每 interval 分钟运行
+    max_runs: int = Field(default=0, ge=0, le=999, description='md_share_max_runs_help')
 
     def parse_friends(self) -> list[str]:
         friends = self.friends.replace('，', ',').replace(' ', '')
@@ -105,6 +107,10 @@ class MetaDemonConfig(ConfigBase):
     md_use_strategy: bool = Field(default=False, description='md_use_strategy_help')
     # 只召唤并分享鬼王，不自己战斗
     only_summon_and_share: bool = Field(default=False, description='md_only_summon_and_share_help')
+    # 打手模式：没有鬼王可打时，每隔多少分钟再检查一次是否被分享/有无新鬼王
+    shared_check_interval: int = Field(default=5, ge=1, le=180, description='md_shared_check_interval_help')
+    # 打手模式：每天（服务器日）最多打掉多少个鬼王，0=不限；达到后休息到次日服务器刷新
+    max_demons: int = Field(default=0, ge=0, le=999, description='md_max_demons_help')
 
     @field_validator('auto_tea', mode='after')
     @classmethod

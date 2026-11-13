@@ -25,6 +25,7 @@ from tasks.GameUi.game_ui import GameUi
 from tasks.GameUi.page import page_main, page_shikigami_records
 from tasks.MetaDemon.config import MetaDemon, DefaultStrategy, Strategy, ShareStar
 from tasks.MetaDemon.assets import MetaDemonAssets
+from tasks.MetaDemon.state import MetaDemonState
 from tasks.Restart.assets import RestartAssets
 from tasks.ActivityShikigami.assets import ActivityShikigamiAssets
 
@@ -139,6 +140,7 @@ class Star56(GameUi, MetaDemonAssets):
 class ScriptTask(RightActivity, Battle, GeneralBattle, GeneralInvite, SwitchSoul, Star56):
 
     def run(self):
+        # 注：每日上限预检在下方进入活动前，见 meta_demon_config.max_demons / md_share.max_runs
         if self.config.meta_demon.switch_soul.enable:
             self.goto_page(page_shikigami_records)
             self.run_switch_soul(self.config.meta_demon.switch_soul.switch_group_team)
@@ -147,6 +149,25 @@ class ScriptTask(RightActivity, Battle, GeneralBattle, GeneralInvite, SwitchSoul
             self.goto_page(page_shikigami_records)
             self.run_switch_soul_by_name(self.config.meta_demon.switch_soul.group_name,
                                          self.config.meta_demon.switch_soul.team_name)
+
+        md_conf = self.config.meta_demon.meta_demon_config
+        share_config = self.config.meta_demon.md_share
+        only_summon_and_share = md_conf.only_summon_and_share
+
+        # 每日上限预检：达到上限就不进活动，等到次日服务器刷新
+        if only_summon_and_share:
+            if share_config.max_runs and self.md_state.share_runs >= share_config.max_runs:
+                logger.info(f'Share runs limit reached ({self.md_state.share_runs}/{share_config.max_runs}), '
+                            f'skip MetaDemon until server reset')
+                self.set_next_run(task="MetaDemon", success=True, server=False,
+                                  target=self.next_server_reset())
+                raise TaskEnd
+        elif md_conf.max_demons and self.md_state.demons_killed >= md_conf.max_demons:
+            logger.info(f'Daily demon limit reached ({self.md_state.demons_killed}/{md_conf.max_demons}), '
+                        f'skip MetaDemon until server reset')
+            self.set_next_run(task="MetaDemon", success=True, server=False,
+                              target=self.next_server_reset())
+            raise TaskEnd
 
         self.enter(self.I_RIGHT_ENTER)
         while 1:
@@ -165,8 +186,6 @@ class ScriptTask(RightActivity, Battle, GeneralBattle, GeneralInvite, SwitchSoul
         if self.config.meta_demon.meta_demon_config.meta_crafting_card:
             self.crafting()
 
-        share_config = self.config.meta_demon.md_share
-        only_summon_and_share = self.config.meta_demon.meta_demon_config.only_summon_and_share
         if share_config.enable and not only_summon_and_share:
             logger.warning('Share is enabled but only_summon_and_share is off; '
                            'sharing is only available in summon & share only mode')
@@ -174,24 +193,40 @@ class ScriptTask(RightActivity, Battle, GeneralBattle, GeneralInvite, SwitchSoul
         # 只召唤并分享鬼王，不自己战斗
         if only_summon_and_share:
             success = self.run_summon_and_share()
+            if success:
+                self.md_state.incr_share_runs()
             self.exit_meta_demon()
             logger.info('Exit MetaDemon (summon & share only)')
-            # 这次只处理一只鬼王，鬼王被好友击杀后再由调度器重新召唤
-            delay = share_config.interval if success else max(share_config.interval, 30)
-            self.set_next_run(task="MetaDemon", success=success,
-                              target=datetime.now() + timedelta(minutes=delay))
+            limit = share_config.max_runs
+            if limit and self.md_state.share_runs >= limit:
+                # 达到最长运行次数：不再每 X 分钟分享，休息到次日服务器刷新
+                logger.info(f'Share runs reached daily limit ({self.md_state.share_runs}/{limit}), '
+                            f'stop interval sharing until server reset')
+                self.config.notifier.push(
+                    content=f'今日鬼王分享已达上限 ({self.md_state.share_runs}/{limit})，休息到服务器刷新',
+                    title='超鬼王')
+                target = self.next_server_reset()
+            else:
+                # 这次只处理一只鬼王，鬼王被好友击杀后再由调度器重新召唤
+                delay = share_config.interval if success else max(share_config.interval, 30)
+                target = datetime.now() + timedelta(minutes=delay)
+            self.set_next_run(task="MetaDemon", success=success, server=False, target=target)
             raise TaskEnd
 
         boss_timer = Timer(50)
         boss_timer.start()
         first_battle_for_easy_boss = True
         # YYS-md-star14: 只打1-4星（只限制自己召唤的鬼王，好友分享的照旧）
-        only_star_1_4 = self.config.meta_demon.meta_demon_config.only_star_1_4
+        only_star_1_4 = md_conf.only_star_1_4
+        max_demons = md_conf.max_demons
         self_boss_skip = False  # 自己召唤出 5/6 星且开关开启时不挑战
         eye_exhausted = False  # YYS-md-star14 part3: 1-4 星之眼用完，本次不再召唤
+        fought_slot = None  # 本次点击进入战斗的鬼王槽位: self/other1/other2
+        demon_limit_reached = False  # 是否达到每日打鬼王上限
         while 1:
             battle_processing = False
             is_hard_boss = False  # 五星或者六星
+            fought_slot = None
             self.screenshot()
             if not (self.appear(self.I_FIND_DEMON) or self.appear(self.I_BATTLE_DEMON)):
                 continue
@@ -210,6 +245,7 @@ class ScriptTask(RightActivity, Battle, GeneralBattle, GeneralInvite, SwitchSoul
                 logger.info('Try to battle boss from self')
                 self.click(self.I_BOSS_EMPTY, interval=1.5)
                 battle_processing = True
+                fought_slot = 'self'
                 if self.is_star56():
                     is_hard_boss = True
             # 看别人的是否给我共享鬼王
@@ -219,12 +255,14 @@ class ScriptTask(RightActivity, Battle, GeneralBattle, GeneralInvite, SwitchSoul
                     self.click(self.I_BOSS_EMPTY_1, interval=1.5)
                     self.ui_click(self.I_BOSS_EMPTY_1, stop=self.I_BATTLE_DEMON, interval=1.5)
                     battle_processing = True
+                    fought_slot = 'other1'
                     is_hard_boss = True
                 elif not self.appear(self.I_BOSS_EMPTY_2):
                     logger.info('Try to battle boss 2 from others')
                     self.click(self.I_BOSS_EMPTY_2, interval=1.5)
                     self.ui_click(self.I_BOSS_EMPTY_1, stop=self.I_BATTLE_DEMON, interval=1.5)
                     battle_processing = True
+                    fought_slot = 'other2'
                     is_hard_boss = True
             # 是否喝茶 疲劳满了就不打了
             current_exhaustion = self.current_exhaustion()
@@ -233,8 +271,16 @@ class ScriptTask(RightActivity, Battle, GeneralBattle, GeneralInvite, SwitchSoul
                     logger.info('Exhaustion is full, buy tea')
                     boss_timer.reset()
                     self.buy_tea()
+                elif battle_processing:
+                    # 疲劳满了但已有鬼王要打：等疲劳恢复到可打，接着打
+                    logger.info('Exhaustion is full but a demon is ready, waiting for recovery ...')
+                    if not self.wait_exhaustion_recover():
+                        logger.warning('Wait for exhaustion recovery timed out, exit')
+                        break
+                    boss_timer.reset()
                 else:
-                    logger.info('Exhaustion is full, exit')
+                    # 没有鬼王要打且疲劳已满：退出，按设定的间隔再来检查
+                    logger.info('Exhaustion is full and nothing to fight, exit for interval re-check')
                     break
             # 超时结束
             if boss_timer.reached():
@@ -268,6 +314,13 @@ class ScriptTask(RightActivity, Battle, GeneralBattle, GeneralInvite, SwitchSoul
                 if is_hard_boss:
                     first_battle_for_easy_boss = True
                 boss_timer.reset()
+                # 每日打掉计数：刚打的槽位变空说明这只鬼王已被打掉
+                if self.count_killed_demon(fought_slot):
+                    if max_demons and self.md_state.demons_killed >= max_demons:
+                        logger.info(f'Demons killed today reached limit '
+                                    f'({self.md_state.demons_killed}/{max_demons}), exit')
+                        demon_limit_reached = True
+                        break
                 continue
 
             # 自己召唤鬼王（跳过的高星鬼王还占着槽位，不再召唤）
@@ -282,8 +335,81 @@ class ScriptTask(RightActivity, Battle, GeneralBattle, GeneralInvite, SwitchSoul
         # 退出
         self.ui_click(self.I_UI_BACK_YELLOW, self.I_CHECK_MAIN, interval=1.4)
         logger.info('Exit MetaDemon')
-        self.set_next_run(task="MetaDemon", success=True)
+        if demon_limit_reached:
+            self.config.notifier.push(
+                content=f'今日打掉鬼王已达上限 ({self.md_state.demons_killed}/{max_demons})，休息到服务器刷新',
+                title='超鬼王')
+            target = self.next_server_reset()
+        else:
+            # 没有鬼王可打（或疲劳满且无鬼王）：每 X 分钟再来检查是否被分享了鬼王
+            target = datetime.now() + timedelta(minutes=md_conf.shared_check_interval)
+        self.set_next_run(task="MetaDemon", success=True, server=False, target=target)
         raise TaskEnd
+
+    # ------------------------------------------------------------------------------------------------------------------
+    # 每日上限 / 疲劳等待 / 击杀计数
+    # ------------------------------------------------------------------------------------------------------------------
+    @cached_property
+    def md_state(self) -> MetaDemonState:
+        return MetaDemonState(self.config.config_name)
+
+    @staticmethod
+    def next_server_reset(now: datetime = None) -> datetime:
+        """下一个服务器刷新点（每天 09:00）"""
+        now = now or datetime.now()
+        target = now.replace(hour=9, minute=0, second=0, microsecond=0)
+        if now >= target:
+            target += timedelta(days=1)
+        return target
+
+    def wait_exhaustion_recover(self, max_wait_minutes: int = 120, poll_seconds: float = 60) -> bool:
+        """
+        疲劳已满但已有鬼王停在详情页：等疲劳恢复到可打（<=100）后继续。
+        @return: True 已恢复；False 等待超时
+        """
+        timer = Timer(int(max_wait_minutes * 60)).start()
+        while 1:
+            if self.current_exhaustion() <= 100:
+                logger.info('Exhaustion recovered, continue battling')
+                return True
+            if timer.reached():
+                return False
+            logger.info('Waiting for exhaustion to recover ...')
+            sleep(poll_seconds)
+
+    def back_to_demon_panel(self, timeout: float = 15) -> bool:
+        """战斗结束后回到超鬼王主面板（有召唤按钮的那个界面）"""
+        timer = Timer(timeout).start()
+        while not timer.reached():
+            self.screenshot()
+            if self.appear(self.I_FIND_DEMON):
+                return True
+            if self.appear_then_click(self.I_UI_BACK_RED, interval=1.5):
+                continue
+            if self.appear_then_click(self.I_UI_BACK_YELLOW, interval=1.4):
+                continue
+            sleep(0.5)
+        return False
+
+    def count_killed_demon(self, slot: str) -> bool:
+        """
+        刚打过某槽位的鬼王后，检查该槽位是否已变空；变空则计为“打掉一只”。
+        @param slot: self / other1 / other2，None 直接返回 False
+        """
+        if not slot:
+            return False
+        if not self.back_to_demon_panel():
+            logger.warning('count_killed_demon: back to demon panel timeout, skip counting')
+            return False
+        empty_img = {'self': self.I_BOSS_EMPTY,
+                     'other1': self.I_BOSS_EMPTY_1,
+                     'other2': self.I_BOSS_EMPTY_2}[slot]
+        self.screenshot()
+        if self.appear(empty_img):
+            logger.info(f'Demon in slot [{slot}] killed')
+            self.md_state.incr_demons_killed()
+            return True
+        return False
 
     # ------------------------------------------------------------------------------------------------------------------
     # 只召唤 + 分享
