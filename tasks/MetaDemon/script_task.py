@@ -74,6 +74,66 @@ class Star56(GameUi, MetaDemonAssets):
         tmp = self.strategy2group_team(self.cached_strategies, detect_name)
         return tmp if tmp else self.cached_default_group_team
 
+    # ------------------------------------------------------------------------------------------------------------------
+    # YYS-md-star14: 只打1-4星 —— 用「裂变之眼召唤队列」挑 1-4 星之眼再召唤
+    # 队列面板里每档之眼一张卡、按星级升序排列；1-4 星是紫底双叶图标，5/6 星是红底三叶，
+    # 所以「最右边一张紫底卡」= 手上最高一档 1-4 星之眼（实测 3/4 星命中 0.77~1.0，5/6 星 0.53）。
+    # ------------------------------------------------------------------------------------------------------------------
+    def open_eye_queue(self) -> bool:
+        """点「全部队列」左边的裂变之眼图标，打开「裂变之眼召唤队列」面板"""
+        timer = Timer(8).start()
+        while 1:
+            self.screenshot()
+            if self.appear(self.I_QUEUE_SUMMON):
+                return True
+            if timer.reached():
+                logger.warning('Eye queue panel not open')
+                return False
+            if self.click(self.C_EYE_QUEUE, interval=1.5):
+                continue
+
+    def close_eye_queue(self):
+        self.appear_then_click(self.C_QUEUE_CLOSE, interval=1)
+        sleep(0.5)
+
+    def summon_by_eye_queue(self) -> bool:
+        """
+        打开召唤队列 → 选最右一档 1-4 星之眼 → 点立即召唤 → 等鬼王详情页
+        @return: True 已召唤成功；False 没剩 1-4 星之眼或面板异常（调用方别再盲点召唤）
+        """
+        if not self.open_eye_queue():
+            return False
+
+        self.screenshot()
+        matches = self.I_EYE_LOW.match_all_any(self.device.image)
+        if not matches:
+            logger.warning('No 1-4 star eye left in queue')
+            self.close_eye_queue()
+            return False
+
+        score, x, y, w, h = max(matches, key=lambda m: m[1])
+        logger.info(f'Select 1-4 star eye at ({x}, {y}), score={score:.2f}')
+        self.device.click(x + w // 2, y + h // 2)
+        sleep(0.6)
+
+        self.screenshot()
+        if not self.appear(self.I_QUEUE_SUMMON):
+            logger.warning('Eye queue panel closed unexpectedly')
+            return False
+        self.appear_then_click(self.I_QUEUE_SUMMON, interval=1)
+
+        timer = Timer(20).start()
+        while 1:
+            sleep(1)
+            self.screenshot()
+            if self.appear(self.I_BATTLE_DEMON):
+                logger.info('Demon summoned by 1-4 star eye')
+                return True
+            if timer.reached():
+                logger.warning('Summon by eye queue timeout')
+                self.close_eye_queue()
+                return False
+
 
 class ScriptTask(RightActivity, Battle, GeneralBattle, GeneralInvite, SwitchSoul, Star56):
 
@@ -532,6 +592,10 @@ class ScriptTask(RightActivity, Battle, GeneralBattle, GeneralInvite, SwitchSoul
         @return:
         """
         logger.info('Find demon')
+        # YYS-md-star14 part2: 只打1-4星 —— 先用召唤队列挑 1-4 星之眼，没得挑就不召唤
+        if self.config.meta_demon.meta_demon_config.only_star_1_4 and not self.summon_by_eye_queue():
+            logger.warning('No usable 1-4 star eye, skip summon')
+            return False
         timer = Timer(timeout).start() if timeout else None
         while 1:
             self.screenshot()

@@ -10,5 +10,17 @@
     "roiFront": "467,100,96,50",
     "roiBack": "467,100,96,50",
     "description": "集结面板 寮友tab 点击位"
-  }
+  },
+    {
+      "itemName": "eye_queue",
+      "roiFront": "1068,497,40,40",
+      "roiBack": "1068,497,40,40",
+      "description": "全部队列左边的裂变之眼图标(打开召唤队列面板)"
+    },
+    {
+      "itemName": "queue_close",
+      "roiFront": "1008,162,28,28",
+      "roiBack": "1008,162,28,28",
+      "description": "召唤队列面板右上角关闭"
+    }
 ]

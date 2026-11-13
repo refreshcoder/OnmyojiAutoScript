@@ -75,6 +75,11 @@ class MetaDemonAssets:
 	I_ENTER_ENSURE = RuleImage(roi_front=(541,578,186,48), roi_back=(443,555,370,100), threshold=0.8, method="Template matching", file="./tasks/MetaDemon/md/md_enter_ensure.png")
 	# 已公开 
 	I_BOOS_PUBLIC = RuleImage(roi_front=(251,155,47,52), roi_back=(228,127,88,90), threshold=0.8, method="Template matching", file="./tasks/MetaDemon/md/md_boos_public.png")
+	# YYS-md-star14: 召唤队列 / 1-4星之眼 
+	# 1-4星裂变之眼图标(紫底双叶, 5/6星是红底三叶不命中) 
+	I_EYE_LOW = RuleImage(roi_front=(464,306,63,66), roi_back=(380,290,540,140), threshold=0.7, method="Template matching", file="./tasks/MetaDemon/md/md_eye_low.png")
+	# 裂变之眼召唤队列面板的立即召唤按钮 
+	I_QUEUE_SUMMON = RuleImage(roi_front=(555,449,172,48), roi_back=(530,435,220,80), threshold=0.8, method="Template matching", file="./tasks/MetaDemon/md/md_queue_summon.png")
 
 
 	# Click Rule Assets
@@ -82,5 +87,10 @@ class MetaDemonAssets:
 	C_CONVENE_TAB_1 = RuleClick(roi_front=(357,100,104,50), roi_back=(357,100,104,50), name="convene_tab_1")
 	# 集结面板 寮友tab 点击位 
 	C_CONVENE_TAB_2 = RuleClick(roi_front=(467,100,96,50), roi_back=(467,100,96,50), name="convene_tab_2")
+	# YYS-md-star14: 召唤队列 / 1-4星之眼 
+	# 全部队列左边的裂变之眼图标(打开召唤队列面板) 
+	C_EYE_QUEUE = RuleClick(roi_front=(1068,497,40,40), roi_back=(1068,497,40,40), name="eye_queue")
+	# 召唤队列面板右上角关闭 
+	C_QUEUE_CLOSE = RuleClick(roi_front=(1008,162,28,28), roi_back=(1008,162,28,28), name="queue_close")
 
 

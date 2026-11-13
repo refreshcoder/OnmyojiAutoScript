@@ -187,5 +187,23 @@
     "method": "Template matching",
     "threshold": 0.8,
     "description": "已公开"
-  }
+  },
+    {
+      "itemName": "eye_low",
+      "imageName": "md_eye_low.png",
+      "roiFront": "464,306,63,66",
+      "roiBack": "380,290,540,140",
+      "method": "Template matching",
+      "threshold": 0.7,
+      "description": "1-4星裂变之眼图标(紫底双叶, 5/6星是红底三叶不命中)"
+    },
+    {
+      "itemName": "queue_summon",
+      "imageName": "md_queue_summon.png",
+      "roiFront": "555,449,172,48",
+      "roiBack": "530,435,220,80",
+      "method": "Template matching",
+      "threshold": 0.8,
+      "description": "裂变之眼召唤队列面板的立即召唤按钮"
+    }
 ]
