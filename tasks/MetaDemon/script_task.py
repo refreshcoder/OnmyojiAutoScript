@@ -93,7 +93,7 @@ class Star56(GameUi, MetaDemonAssets):
                 continue
 
     def close_eye_queue(self):
-        self.appear_then_click(self.C_QUEUE_CLOSE, interval=1)
+        self.click(self.C_QUEUE_CLOSE, interval=1)
         sleep(0.5)
 
     def summon_by_eye_queue(self) -> bool:
