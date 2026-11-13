@@ -98,6 +98,8 @@ class MetaDemonConfig(ConfigBase):
     meta_crafting_card: bool = Field(default=True, description='craft_essence_help')
     auto_tea: bool = Field(default=False, description='auto_tea_help')
     auto_shared_boss: bool = Field(default=True, description='auto_shared_boss_help')
+    # YYS-md-star14: 只打1-4星 —— 自己召唤出 5/6 星鬼王时不挑战（好友分享的鬼王不受影响）
+    only_star_1_4: bool = Field(default=False, description='md_only_star14_help')
     # extreme_notify: bool = Field(default=False, description='extreme_notify_help')
     md_strategy_count: int = Field(default=0, ge=0, description='md_strategy_count_help')
     md_use_strategy: bool = Field(default=False, description='md_use_strategy_help')

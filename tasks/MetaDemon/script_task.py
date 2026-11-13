@@ -124,6 +124,9 @@ class ScriptTask(RightActivity, Battle, GeneralBattle, GeneralInvite, SwitchSoul
         boss_timer = Timer(50)
         boss_timer.start()
         first_battle_for_easy_boss = True
+        # YYS-md-star14: 只打1-4星（只限制自己召唤的鬼王，好友分享的照旧）
+        only_star_1_4 = self.config.meta_demon.meta_demon_config.only_star_1_4
+        self_boss_skip = False  # 自己召唤出 5/6 星且开关开启时不挑战
         while 1:
             battle_processing = False
             is_hard_boss = False  # 五星或者六星
@@ -132,8 +135,16 @@ class ScriptTask(RightActivity, Battle, GeneralBattle, GeneralInvite, SwitchSoul
                 continue
 
             # 先看自己有没有鬼王要打
-            if (not self.appear(self.I_BOSS_EMPTY) and
-                    (self.appear(self.I_BOSS_CONVENE) or self.appear(self.I_BOOS_PUBLIC))):
+            has_self_boss = (not self.appear(self.I_BOSS_EMPTY) and
+                             (self.appear(self.I_BOSS_CONVENE) or self.appear(self.I_BOOS_PUBLIC)))
+            if has_self_boss and only_star_1_4 and self.is_star56():
+                # YYS-md-star14: 自己召唤的 5/6 星不打，留在槽位里等它过期
+                if not self_boss_skip:
+                    logger.info('Own boss is 5/6 star, skip it (only_star_1_4)')
+                    self.config.notifier.push(content='自己召唤出 5/6 星鬼王，已按「只打1-4星」跳过',
+                                              title='超鬼王')
+                    self_boss_skip = True
+            elif has_self_boss:
                 logger.info('Try to battle boss from self')
                 self.click(self.I_BOSS_EMPTY, interval=1.5)
                 battle_processing = True
@@ -197,8 +208,8 @@ class ScriptTask(RightActivity, Battle, GeneralBattle, GeneralInvite, SwitchSoul
                 boss_timer.reset()
                 continue
 
-            # 自己召唤鬼王
-            if current_exhaustion < 90 and self.find_demon():
+            # 自己召唤鬼王（跳过的高星鬼王还占着槽位，不再召唤）
+            if current_exhaustion < 90 and not self_boss_skip and self.find_demon():
                 boss_timer.reset()
                 continue
 
