@@ -74,6 +74,7 @@ class Star56(GameUi, MetaDemonAssets):
         tmp = self.strategy2group_team(self.cached_strategies, detect_name)
         return tmp if tmp else self.cached_default_group_team
 
+    # YYS-md-star14 part3
     # ------------------------------------------------------------------------------------------------------------------
     # YYS-md-star14: 只打1-4星 —— 用「裂变之眼召唤队列」挑 1-4 星之眼再召唤
     # 队列面板里每档之眼一张卡、按星级升序排列；1-4 星是紫底双叶图标，5/6 星是红底三叶，
@@ -187,6 +188,7 @@ class ScriptTask(RightActivity, Battle, GeneralBattle, GeneralInvite, SwitchSoul
         # YYS-md-star14: 只打1-4星（只限制自己召唤的鬼王，好友分享的照旧）
         only_star_1_4 = self.config.meta_demon.meta_demon_config.only_star_1_4
         self_boss_skip = False  # 自己召唤出 5/6 星且开关开启时不挑战
+        eye_exhausted = False  # YYS-md-star14 part3: 1-4 星之眼用完，本次不再召唤
         while 1:
             battle_processing = False
             is_hard_boss = False  # 五星或者六星
@@ -269,9 +271,13 @@ class ScriptTask(RightActivity, Battle, GeneralBattle, GeneralInvite, SwitchSoul
                 continue
 
             # 自己召唤鬼王（跳过的高星鬼王还占着槽位，不再召唤）
-            if current_exhaustion < 90 and not self_boss_skip and self.find_demon():
-                boss_timer.reset()
-                continue
+            if current_exhaustion < 90 and not self_boss_skip and not eye_exhausted:
+                if self.find_demon():
+                    boss_timer.reset()
+                    continue
+                # YYS-md-star14 part3: 没有 1-4 星之眼，本次不再召唤，继续处理好友的鬼王
+                logger.info('No 1-4 star eye left, stop summoning in this run')
+                eye_exhausted = True
 
         # 退出
         self.ui_click(self.I_UI_BACK_YELLOW, self.I_CHECK_MAIN, interval=1.4)
