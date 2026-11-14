@@ -212,6 +212,8 @@ class ScriptTask(RightActivity, Battle, GeneralBattle, GeneralInvite, SwitchSoul
         eye_exhausted = False  # YYS-md-star14 part3: 1-4 星之眼用完，本次不再召唤
         fought_slot = None  # 本次点击进入战斗的鬼王槽位: self/other1/other2
         demon_limit_reached = False  # 是否达到每日打鬼王上限
+        pause_exhaustion = md_conf.pause_exhaustion  # 疲劳暂停阈值（0=不启用）
+        pause_notified = False  # 每次运行只提醒一次，避免每轮刷屏
         while 1:
             battle_processing = False
             is_hard_boss = False  # 五星或者六星
@@ -269,6 +271,21 @@ class ScriptTask(RightActivity, Battle, GeneralBattle, GeneralInvite, SwitchSoul
                         self.back_to_demon_panel()
             # 是否喝茶 疲劳满了就不打了
             current_exhaustion = self.current_exhaustion()
+            # 疲劳暂停阈值：到值即停（不等满100），推送提醒手动打6星降疲劳，恢复后自动继续
+            if pause_exhaustion and current_exhaustion >= pause_exhaustion:
+                if not pause_notified:
+                    logger.info(f'Exhaustion {current_exhaustion} reached pause threshold {pause_exhaustion}')
+                    self.config.notifier.push(
+                        content=f'超鬼王疲劳度已到 {current_exhaustion}（阈值 {pause_exhaustion}），战斗已暂停。\n'
+                                '请手动打一次6星鬼王降疲劳，或等自然恢复；脚本每1分钟检查，恢复后自动继续',
+                        title='超鬼王')
+                    pause_notified = True
+                if not self.wait_exhaustion_below(pause_exhaustion):
+                    logger.warning('Wait for exhaustion below pause threshold timed out, exit')
+                    break
+                boss_timer.reset()
+                logger.info('Exhaustion back under pause threshold, resume battling')
+                current_exhaustion = self.current_exhaustion()  # 刷新，避免拿暂停前旧值误入满疲劳分支
             if current_exhaustion > 100:
                 if self.config.meta_demon.meta_demon_config.auto_tea:
                     logger.info('Exhaustion is full, buy tea')
@@ -391,6 +408,20 @@ class ScriptTask(RightActivity, Battle, GeneralBattle, GeneralInvite, SwitchSoul
         if now >= target:
             target += timedelta(days=1)
         return target
+
+    def wait_exhaustion_below(self, threshold: int, max_wait_minutes: int = 30, poll_seconds: float = 60) -> bool:
+        """
+        等疲劳降到阈值以下（每分钟 OCR 复查一次），用于「疲劳暂停阈值」功能。
+        @return: True 已降到阈值以下；False 等待超时（调用方退出，按检查间隔重排）
+        """
+        timer = Timer(int(max_wait_minutes * 60)).start()
+        while 1:
+            if self.current_exhaustion() < threshold:
+                return True
+            if timer.reached():
+                return False
+            logger.info(f'Waiting for exhaustion to drop below {threshold} ...')
+            sleep(poll_seconds)
 
     def wait_exhaustion_recover(self, max_wait_minutes: int = 120, poll_seconds: float = 60) -> bool:
         """

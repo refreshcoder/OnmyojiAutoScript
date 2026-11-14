@@ -111,6 +111,8 @@ class MetaDemonConfig(ConfigBase):
     shared_check_interval: int = Field(default=5, ge=1, le=180, description='md_shared_check_interval_help')
     # 打手模式：每天（服务器日）最多打掉多少个鬼王，0=不限；达到后休息到次日服务器刷新
     max_demons: int = Field(default=0, ge=0, le=999, description='md_max_demons_help')
+    # 打手模式：疲劳度达到该值时暂停并推送通知（0=不启用），等手动打6星降疲劳/自然恢复后继续
+    pause_exhaustion: int = Field(default=0, ge=0, le=150, description='md_pause_exhaustion_help')
 
     @field_validator('auto_tea', mode='after')
     @classmethod
