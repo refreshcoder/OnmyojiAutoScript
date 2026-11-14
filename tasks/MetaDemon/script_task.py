@@ -597,9 +597,7 @@ class ScriptTask(RightActivity, Battle, GeneralBattle, GeneralInvite, SwitchSoul
             else:
                 logger.warning(f'Share demon: share to [{name}] failed')
 
-        if shared:
-            self.config.notifier.push(
-                content=f'鬼王已分享给: {", ".join(shared)}', title='超鬼王')
+        # 分享成功不发通知（每5分钟一次太扰人）；需要提醒的只有“达到分享上限”等异常场景
         return bool(shared)
 
     def enter_boss_detail(self) -> bool:
