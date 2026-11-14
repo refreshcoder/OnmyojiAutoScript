@@ -246,17 +246,27 @@ class ScriptTask(RightActivity, Battle, GeneralBattle, GeneralInvite, SwitchSoul
                 if not self.appear(self.I_BOSS_EMPTY_1) and self.ocr_appear(self.O_BOSS_EMPTY_1):
                     logger.info('Try to battle boss 1 from others')
                     self.click(self.I_BOSS_EMPTY_1, interval=1.5)
-                    self.ui_click(self.I_BOSS_EMPTY_1, stop=self.I_BATTLE_DEMON, interval=1.5)
-                    battle_processing = True
-                    fought_slot = 'other1'
-                    is_hard_boss = True
+                    if self.ui_click(self.I_BOSS_EMPTY_1, stop=self.I_BATTLE_DEMON, interval=1.5, timeout=10):
+                        battle_processing = True
+                        fought_slot = 'other1'
+                        is_hard_boss = True
+                    else:
+                        # 详情页没打开（如刚打完还在结算动画）：回面板，本轮稍后再试，
+                        # 不能无限重点同一个槽位（会触发 GameTooManyClickError）
+                        logger.warning('Open shared boss 1 detail failed, back to panel')
+                        self.back_to_demon_panel()
                 elif not self.appear(self.I_BOSS_EMPTY_2):
                     logger.info('Try to battle boss 2 from others')
                     self.click(self.I_BOSS_EMPTY_2, interval=1.5)
-                    self.ui_click(self.I_BOSS_EMPTY_1, stop=self.I_BATTLE_DEMON, interval=1.5)
-                    battle_processing = True
-                    fought_slot = 'other2'
-                    is_hard_boss = True
+                    # 注意：这里必须点槽位2自己；旧代码误写成 I_BOSS_EMPTY_1，
+                    # 槽位2打不开时会去反复点槽位1（可能是“击败奖励”位）触发 TooManyClick
+                    if self.ui_click(self.I_BOSS_EMPTY_2, stop=self.I_BATTLE_DEMON, interval=1.5, timeout=10):
+                        battle_processing = True
+                        fought_slot = 'other2'
+                        is_hard_boss = True
+                    else:
+                        logger.warning('Open shared boss 2 detail failed, back to panel')
+                        self.back_to_demon_panel()
             # 是否喝茶 疲劳满了就不打了
             current_exhaustion = self.current_exhaustion()
             if current_exhaustion > 100:
@@ -756,8 +766,14 @@ class ScriptTask(RightActivity, Battle, GeneralBattle, GeneralInvite, SwitchSoul
         @return:
         """
         logger.info('Find demon')
-        # YYS-md-star14 part2: 只打1-4星 —— 先用召唤队列挑 1-4 星之眼，没得挑就不召唤
-        if self.config.meta_demon.meta_demon_config.only_star_1_4 and not self.summon_by_eye_queue():
+        # YYS-md-star14 part2: 先用召唤队列挑最低档(从2星起) 1-4 星之眼，没得挑就不召唤。
+        # 分享模式同样走队列：share_star=1-4 时若直接点「寻找鬼王」，游戏会按默认之眼召唤
+        # （实测从3星起），而不是从2星开始喂。
+        md_conf = self.config.meta_demon.meta_demon_config
+        use_eye_queue = md_conf.only_star_1_4 or (
+            md_conf.only_summon_and_share
+            and self.config.meta_demon.md_share.share_star == ShareStar.STAR_1_4)
+        if use_eye_queue and not self.summon_by_eye_queue():
             logger.warning('No usable 1-4 star eye, skip summon')
             return False
         timer = Timer(timeout).start() if timeout else None
