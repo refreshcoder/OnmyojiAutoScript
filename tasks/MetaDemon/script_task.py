@@ -78,9 +78,9 @@ class Star56(GameUi, MetaDemonAssets):
     # YYS-md-star14 part3
     # ------------------------------------------------------------------------------------------------------------------
     # YYS-md-star14: 只打1-4星 —— 用「裂变之眼召唤队列」挑 1-4 星之眼再召唤
-    # 队列面板里每档之眼一张卡、按星级升序排列；1-4 星是紫底双叶图标，5/6 星是红底三叶，
-    # 取「最左边一张紫底卡」= 手上最低一档 1-4 星之眼（1星已被合成成2星，故从2星打起，
-    # 低档打完自然过渡到高档）。实测 3/4 星命中 0.77~1.0，5/6 星 0.53。
+    # 队列面板里每档之眼一张卡、按星级升序排列（实机 5 档：2/3/4/5/6 星）；
+    # 2 星是灰底单叶（I_EYE_2STAR），3/4 星是紫底双叶（I_EYE_LOW），5/6 星是红底三叶。
+    # 取两个模板全部匹配里 x 最小的卡 = 手上最低一档 1-4 星之眼，从 2 星打起。
     # ------------------------------------------------------------------------------------------------------------------
     def open_eye_queue(self) -> bool:
         """点「全部队列」左边的裂变之眼图标，打开「裂变之眼召唤队列」面板"""
@@ -108,7 +108,8 @@ class Star56(GameUi, MetaDemonAssets):
             return False
 
         self.screenshot()
-        matches = self.I_EYE_LOW.match_all_any(self.device.image)
+        matches = (self.I_EYE_2STAR.match_all_any(self.device.image) +
+                   self.I_EYE_LOW.match_all_any(self.device.image))
         if not matches:
             logger.warning('No 1-4 star eye left in queue')
             self.close_eye_queue()

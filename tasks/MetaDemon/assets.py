@@ -78,6 +78,8 @@ class MetaDemonAssets:
 	# YYS-md-star14: 召唤队列 / 1-4星之眼 
 	# 1-4星裂变之眼图标(紫底双叶, 5/6星是红底三叶不命中) 
 	I_EYE_LOW = RuleImage(roi_front=(464,306,63,66), roi_back=(380,290,540,140), threshold=0.7, method="Template matching", file="./tasks/MetaDemon/md/md_eye_low.png")
+	# 2星裂变之眼图标(灰底单叶, 实机队列最左卡)
+	I_EYE_2STAR = RuleImage(roi_front=(414,308,63,50), roi_back=(380,290,540,140), threshold=0.7, method="Template matching", file="./tasks/MetaDemon/md/md_eye_2star.png")
 	# 裂变之眼召唤队列面板的立即召唤按钮 
 	I_QUEUE_SUMMON = RuleImage(roi_front=(555,449,172,48), roi_back=(530,435,220,80), threshold=0.8, method="Template matching", file="./tasks/MetaDemon/md/md_queue_summon.png")
 
