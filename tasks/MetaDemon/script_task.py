@@ -99,19 +99,21 @@ class Star56(GameUi, MetaDemonAssets):
         self.click(self.C_QUEUE_CLOSE, interval=1)
         sleep(0.5)
 
-    def summon_by_eye_queue(self) -> bool:
+    def summon_by_eye_queue(self, include_2star: bool = True) -> bool:
         """
-        打开召唤队列 → 选最左一档（最低星级）的 1-4 星之眼 → 点立即召唤 → 等鬼王详情页
-        @return: True 已召唤成功；False 没剩 1-4 星之眼或面板异常（调用方别再盲点召唤）
+        打开召唤队列 → 选最低档的 1-4 星之眼 → 点立即召唤 → 等鬼王详情页
+        @param include_2star: True=2星(灰底单叶)也纳入候选；False=只选3/4星(紫底双叶)
+        @return: True 已召唤成功；False 没剩可用之眼或面板异常（调用方别再盲点召唤）
         """
         if not self.open_eye_queue():
             return False
 
         self.screenshot()
-        matches = (self.I_EYE_2STAR.match_all_any(self.device.image) +
-                   self.I_EYE_LOW.match_all_any(self.device.image))
+        matches = self.I_EYE_LOW.match_all_any(self.device.image)
+        if include_2star:
+            matches = matches + self.I_EYE_2STAR.match_all_any(self.device.image)
         if not matches:
-            logger.warning('No 1-4 star eye left in queue')
+            logger.warning(f'No {"1-4" if include_2star else "3-4"} star eye left in queue')
             self.close_eye_queue()
             return False
 
@@ -578,8 +580,8 @@ class ScriptTask(RightActivity, Battle, GeneralBattle, GeneralInvite, SwitchSoul
 
         if con.share_star != ShareStar.ALL:
             is_star56 = self.is_star56()
-            if con.share_star == ShareStar.STAR_1_4 and is_star56:
-                logger.info('Share demon: 5/6 star, skip (only share 1-4 star)')
+            if con.share_star in (ShareStar.STAR_1_4, ShareStar.STAR_3_4) and is_star56:
+                logger.info(f'Share demon: 5/6 star, skip (only share {con.share_star.value} star)')
                 return False
             if con.share_star == ShareStar.STAR_5_6 and not is_star56:
                 logger.info('Share demon: not 5/6 star, skip (only share 5-6 star)')
@@ -799,10 +801,13 @@ class ScriptTask(RightActivity, Battle, GeneralBattle, GeneralInvite, SwitchSoul
         # 分享模式同样走队列：share_star=1-4 时若直接点「寻找鬼王」，游戏会按默认之眼召唤
         # （实测从3星起），而不是从2星开始喂。
         md_conf = self.config.meta_demon.meta_demon_config
+        share_star = self.config.meta_demon.md_share.share_star
         use_eye_queue = md_conf.only_star_1_4 or (
             md_conf.only_summon_and_share
-            and self.config.meta_demon.md_share.share_star == ShareStar.STAR_1_4)
-        if use_eye_queue and not self.summon_by_eye_queue():
+            and share_star in (ShareStar.STAR_1_4, ShareStar.STAR_3_4))
+        # 「仅3-4星」：队列里只选紫底双叶之眼（2星灰底/5-6星红底都不碰）
+        include_2star = not (md_conf.only_summon_and_share and share_star == ShareStar.STAR_3_4)
+        if use_eye_queue and not self.summon_by_eye_queue(include_2star=include_2star):
             logger.warning('No usable 1-4 star eye, skip summon')
             return False
         timer = Timer(timeout).start() if timeout else None

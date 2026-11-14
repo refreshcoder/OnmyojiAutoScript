@@ -75,7 +75,8 @@ class Strategy(ConfigBase):
 
 class ShareStar(str, Enum):
     ALL = 'all'          # 1-6 星都分享
-    STAR_1_4 = '1-4'     # 只分享 1-4 星
+    STAR_1_4 = '1-4'     # 只召唤并分享 1-4 星（从2星起）
+    STAR_3_4 = '3-4'     # 只召唤并分享 3/4 星
     STAR_5_6 = '5-6'     # 只分享 5/6 星
 
 
@@ -84,7 +85,7 @@ class ShareConfig(ConfigBase):
     enable: bool = Field(default=False, description='md_share_enable_help')
     # 好友昵称，中英文逗号、空格分隔，例如： "我的小号,好友B"
     friends: str = Field(default='', description='md_share_friends_help')
-    # 分享哪些星级：all / 1-4 / 5-6
+    # 分享哪些星级：all / 1-4 / 3-4 / 5-6
     share_star: ShareStar = Field(default=ShareStar.STAR_5_6, description='md_share_star_help')
     # “只召唤并分享”模式下，两次运行之间的间隔（分钟）
     interval: int = Field(default=5, ge=1, le=180, description='md_share_interval_help')
