@@ -79,7 +79,8 @@ class Star56(GameUi, MetaDemonAssets):
     # ------------------------------------------------------------------------------------------------------------------
     # YYS-md-star14: 只打1-4星 —— 用「裂变之眼召唤队列」挑 1-4 星之眼再召唤
     # 队列面板里每档之眼一张卡、按星级升序排列；1-4 星是紫底双叶图标，5/6 星是红底三叶，
-    # 所以「最右边一张紫底卡」= 手上最高一档 1-4 星之眼（实测 3/4 星命中 0.77~1.0，5/6 星 0.53）。
+    # 取「最左边一张紫底卡」= 手上最低一档 1-4 星之眼（1星已被合成成2星，故从2星打起，
+    # 低档打完自然过渡到高档）。实测 3/4 星命中 0.77~1.0，5/6 星 0.53。
     # ------------------------------------------------------------------------------------------------------------------
     def open_eye_queue(self) -> bool:
         """点「全部队列」左边的裂变之眼图标，打开「裂变之眼召唤队列」面板"""
@@ -100,7 +101,7 @@ class Star56(GameUi, MetaDemonAssets):
 
     def summon_by_eye_queue(self) -> bool:
         """
-        打开召唤队列 → 选最右一档 1-4 星之眼 → 点立即召唤 → 等鬼王详情页
+        打开召唤队列 → 选最左一档（最低星级）的 1-4 星之眼 → 点立即召唤 → 等鬼王详情页
         @return: True 已召唤成功；False 没剩 1-4 星之眼或面板异常（调用方别再盲点召唤）
         """
         if not self.open_eye_queue():
@@ -113,8 +114,8 @@ class Star56(GameUi, MetaDemonAssets):
             self.close_eye_queue()
             return False
 
-        score, x, y, w, h = max(matches, key=lambda m: m[1])
-        logger.info(f'Select 1-4 star eye at ({x}, {y}), score={score:.2f}')
+        score, x, y, w, h = min(matches, key=lambda m: m[1])
+        logger.info(f'Select lowest-tier 1-4 star eye at ({x}, {y}), score={score:.2f}')
         self.device.click(x + w // 2, y + h // 2)
         sleep(0.6)
 
@@ -169,20 +170,7 @@ class ScriptTask(RightActivity, Battle, GeneralBattle, GeneralInvite, SwitchSoul
                               target=self.next_server_reset())
             raise TaskEnd
 
-        self.enter(self.I_RIGHT_ENTER)
-        while 1:
-            self.screenshot()
-            if self.appear(self.I_FIND_DEMON) or self.appear(self.I_BATTLE_DEMON):
-                break
-
-            if self.ui_reward_appear_click():
-                continue
-            if self.appear_then_click(self.I_UI_BACK_RED, interval=1.5):
-                continue
-            if self.appear_then_click(self.I_ENTER_ENSURE, interval=1):
-                continue
-            if self.appear_then_click(self.I_ENTER2, interval=1):
-                continue
+        self.enter_meta_demon()
         if self.config.meta_demon.meta_demon_config.meta_crafting_card:
             self.crafting()
 
@@ -228,7 +216,11 @@ class ScriptTask(RightActivity, Battle, GeneralBattle, GeneralInvite, SwitchSoul
             is_hard_boss = False  # 五星或者六星
             fought_slot = None
             self.screenshot()
-            if not (self.appear(self.I_FIND_DEMON) or self.appear(self.I_BATTLE_DEMON)):
+            if not self.on_demon_panel():
+                # 意外退出了活动页（如返回键点多了）：从庭院重新进入
+                if self.appear(self.I_CHECK_MAIN):
+                    logger.warning('Left MetaDemon panel unexpectedly, re-enter activity')
+                    self.enter_meta_demon()
                 continue
 
             # 先看自己有没有鬼王要打
@@ -347,6 +339,33 @@ class ScriptTask(RightActivity, Battle, GeneralBattle, GeneralInvite, SwitchSoul
         raise TaskEnd
 
     # ------------------------------------------------------------------------------------------------------------------
+    # 面板定位 / 活动重进
+    # ------------------------------------------------------------------------------------------------------------------
+    def on_demon_panel(self) -> bool:
+        """是否在超鬼王面板：与战斗 completion 的检查图一致，召唤按钮被暂时遮住时也能认出面板"""
+        return (self.appear(self.I_FIND_DEMON) or self.appear(self.I_BATTLE_DEMON)
+                or self.appear(self.I_CRAFTING_1))
+
+    def enter_meta_demon(self) -> bool:
+        """从庭院进入活动并等到超鬼王面板出现"""
+        self.enter(self.I_RIGHT_ENTER)
+        timer = Timer(60).start()
+        while not timer.reached():
+            self.screenshot()
+            if self.on_demon_panel():
+                return True
+            if self.ui_reward_appear_click():
+                continue
+            if self.appear_then_click(self.I_UI_BACK_RED, interval=1.5):
+                continue
+            if self.appear_then_click(self.I_ENTER_ENSURE, interval=1):
+                continue
+            if self.appear_then_click(self.I_ENTER2, interval=1):
+                continue
+        logger.warning('Enter MetaDemon panel timeout')
+        return False
+
+    # ------------------------------------------------------------------------------------------------------------------
     # 每日上限 / 疲劳等待 / 击杀计数
     # ------------------------------------------------------------------------------------------------------------------
     @cached_property
@@ -377,17 +396,29 @@ class ScriptTask(RightActivity, Battle, GeneralBattle, GeneralInvite, SwitchSoul
             logger.info('Waiting for exhaustion to recover ...')
             sleep(poll_seconds)
 
-    def back_to_demon_panel(self, timeout: float = 15) -> bool:
-        """战斗结束后回到超鬼王主面板（有召唤按钮的那个界面）"""
+    def back_to_demon_panel(self, timeout: float = 30) -> bool:
+        """
+        战斗结束后回到超鬼王面板。
+        - 面板识别用 on_demon_panel（召唤/挑战/合成 任一可见），避免召唤按钮被遮时误判；
+        - 黄返回最多点一次，防止连点把整个活动页退出到庭院；
+        - 已经退到庭院则重新进入活动。
+        """
         timer = Timer(timeout).start()
+        yellow_clicked = False
         while not timer.reached():
             self.screenshot()
-            if self.appear(self.I_FIND_DEMON):
+            if self.on_demon_panel():
                 return True
+            if self.appear(self.I_CHECK_MAIN):
+                logger.info('back_to_demon_panel: fell back to courtyard, re-enter activity')
+                return self.enter_meta_demon()
+            if self.ui_reward_appear_click():
+                continue
             if self.appear_then_click(self.I_UI_BACK_RED, interval=1.5):
                 continue
-            if self.appear_then_click(self.I_UI_BACK_YELLOW, interval=1.4):
-                continue
+            if not yellow_clicked and self.appear(self.I_UI_BACK_YELLOW):
+                self.click(self.I_UI_BACK_YELLOW, interval=1.4)
+                yellow_clicked = True
             sleep(0.5)
         return False
 
