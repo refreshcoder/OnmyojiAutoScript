@@ -94,5 +94,7 @@ class MetaDemonAssets:
 	C_EYE_QUEUE = RuleClick(roi_front=(1068,497,40,40), roi_back=(1068,497,40,40), name="eye_queue")
 	# 召唤队列面板右上角关闭 
 	C_QUEUE_CLOSE = RuleClick(roi_front=(1008,162,28,28), roi_back=(1008,162,28,28), name="queue_close")
+	# 活动开场海报 点任意位置进鬼王面板(实测(953,210)) 
+	C_POSTER_ENTER = RuleClick(roi_front=(933,150,73,125), roi_back=(933,150,73,125), name="poster_enter")
 
 

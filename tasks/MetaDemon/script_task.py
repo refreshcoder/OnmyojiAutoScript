@@ -380,6 +380,9 @@ class ScriptTask(RightActivity, Battle, GeneralBattle, GeneralInvite, SwitchSoul
         """从庭院进入活动并等到超鬼王面板出现"""
         self.enter(self.I_RIGHT_ENTER)
         timer = Timer(60).start()
+        # YYS-md-poster: 开场海报每章换皮，模板认不出时按固定点进面板，否则空等 60s 被判定卡死
+        poster_timer = Timer(6).start()
+        poster_clicks = 0
         while not timer.reached():
             self.screenshot()
             if self.on_demon_panel():
@@ -392,6 +395,11 @@ class ScriptTask(RightActivity, Battle, GeneralBattle, GeneralInvite, SwitchSoul
                 continue
             if self.appear_then_click(self.I_ENTER2, interval=1):
                 continue
+            if poster_clicks < 3 and poster_timer.reached():
+                logger.info(f'MetaDemon poster not matched, click fixed point ({poster_clicks + 1}/3)')
+                self.click(self.C_POSTER_ENTER, interval=1)
+                poster_clicks += 1
+                poster_timer.reset()
         logger.warning('Enter MetaDemon panel timeout')
         return False
 

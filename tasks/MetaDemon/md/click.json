@@ -22,5 +22,11 @@
       "roiFront": "1008,162,28,28",
       "roiBack": "1008,162,28,28",
       "description": "召唤队列面板右上角关闭"
+    },
+    {
+      "itemName": "poster_enter",
+      "roiFront": "933,150,73,125",
+      "roiBack": "933,150,73,125",
+      "description": "活动开场海报 点任意位置进鬼王面板(实测(953,210))"
     }
 ]
