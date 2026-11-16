@@ -33,8 +33,8 @@ class MetaDemonAssets:
 
 
 	# Image Rule Assets
-	# 右侧进去 
-	I_RIGHT_ENTER = RuleImage(roi_front=(1188,220,37,26), roi_back=(1150,131,100,360), threshold=0.75, method="Template matching", file="./tasks/MetaDemon/md/md_right_enter.png")
+	# 右侧进去：只取法轮上半部，避开图标下方的倒计时角标（"34时"），角标一出现旧模板就废
+	I_RIGHT_ENTER = RuleImage(roi_front=(1181,224,46,22), roi_back=(1150,131,100,360), threshold=0.75, method="Template matching", file="./tasks/MetaDemon/md/md_right_enter.png")
 	# description 
 	I_ENTER2 = RuleImage(roi_front=(933,150,73,125), roi_back=(893,47,116,244), threshold=0.8, method="Template matching", file="./tasks/MetaDemon/md/md_enter2.png")
 	# 寻找鬼王 

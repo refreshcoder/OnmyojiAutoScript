@@ -173,7 +173,14 @@ class ScriptTask(RightActivity, Battle, GeneralBattle, GeneralInvite, SwitchSoul
                               target=self.next_server_reset())
             raise TaskEnd
 
-        self.enter_meta_demon()
+        if not self.enter_meta_demon():
+            # YYS-md-entry: 进不了活动就安静地按检查间隔重排，别把整个客户端重启一遍
+            logger.warning('Cannot reach MetaDemon panel from courtyard, skip this run')
+            self.config.notifier.push(content='庭院右侧活动栏里找不到超鬼王入口，本次跳过', title='超鬼王')
+            target = datetime.now() + timedelta(minutes=md_conf.shared_check_interval)
+            self.set_next_run(task="MetaDemon", success=True, server=False, target=target)
+            raise TaskEnd
+
         if self.config.meta_demon.meta_demon_config.meta_crafting_card:
             self.crafting()
 
@@ -214,6 +221,7 @@ class ScriptTask(RightActivity, Battle, GeneralBattle, GeneralInvite, SwitchSoul
         eye_exhausted = False  # YYS-md-star14 part3: 1-4 星之眼用完，本次不再召唤
         fought_slot = None  # 本次点击进入战斗的鬼王槽位: self/other1/other2
         demon_limit_reached = False  # 是否达到每日打鬼王上限
+        re_enter_failed = 0  # YYS-md-entry: 从庭院回不去面板的连续次数
         pause_exhaustion = md_conf.pause_exhaustion  # 疲劳暂停阈值（0=不启用）
         pause_notified = False  # 每次运行只提醒一次，避免每轮刷屏
         while 1:
@@ -225,7 +233,13 @@ class ScriptTask(RightActivity, Battle, GeneralBattle, GeneralInvite, SwitchSoul
                 # 意外退出了活动页（如返回键点多了）：从庭院重新进入
                 if self.appear(self.I_CHECK_MAIN):
                     logger.warning('Left MetaDemon panel unexpectedly, re-enter activity')
-                    self.enter_meta_demon()
+                    if self.enter_meta_demon():
+                        re_enter_failed = 0
+                    else:
+                        re_enter_failed += 1
+                        if re_enter_failed >= 2:
+                            logger.warning('Cannot re-enter MetaDemon panel, end this run')
+                            break
                 continue
 
             # 先看自己有没有鬼王要打
@@ -376,9 +390,40 @@ class ScriptTask(RightActivity, Battle, GeneralBattle, GeneralInvite, SwitchSoul
         return (self.appear(self.I_FIND_DEMON) or self.appear(self.I_BATTLE_DEMON)
                 or self.appear(self.I_CRAFTING_1))
 
+    # YYS-md-entry: 入口图标下方多了「34时」倒计时角标，模板只取图标上半部（见 md_right_enter.png）。
+    # 另外不再用 RightActivity.enter()：它找不到目标时会连点 10 次展开按钮，
+    # 抛 GameTooManyClickError 触发整局重启（本号当前没有这个活动时就会这样空转）。
+    def find_entry_icon(self, timeout: float = 20) -> bool:
+        """在庭院右侧活动栏里找到超鬼王入口图标，返回是否找到"""
+        timer = Timer(timeout).start()
+        toggles = 0
+        while not timer.reached():
+            self.screenshot()
+            if self.appear(self.I_RIGHT_ENTER):
+                return True
+            if self.ui_reward_appear_click():
+                continue
+            if toggles < 2 and self.appear(self.I_TOGGLE_BUTTON):
+                logger.info(f'MetaDemon icon not in right activity bar, toggle it ({toggles + 1}/2)')
+                self.click(self.I_TOGGLE_BUTTON, interval=1.5)
+                toggles += 1
+                continue
+            sleep(1)
+        logger.warning('MetaDemon entry icon not found in right activity bar')
+        return False
+
     def enter_meta_demon(self) -> bool:
         """从庭院进入活动并等到超鬼王面板出现"""
-        self.enter(self.I_RIGHT_ENTER)
+        self.goto_page(page_main)
+        if not self.find_entry_icon():
+            return False
+        # 点入口图标进活动页：图标消失说明页面已经切走，最多点几秒
+        icon_timer = Timer(10).start()
+        while not icon_timer.reached():
+            self.screenshot()
+            if not self.appear(self.I_RIGHT_ENTER):
+                break
+            self.appear_then_click(self.I_RIGHT_ENTER, interval=1)
         timer = Timer(60).start()
         # YYS-md-poster: 开场海报每章换皮，模板认不出时按固定点进面板，否则空等 60s 被判定卡死
         poster_timer = Timer(6).start()
