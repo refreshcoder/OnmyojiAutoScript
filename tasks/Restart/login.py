@@ -248,6 +248,15 @@ class LoginHandler(BaseTask, RestartAssets, GameUiAssets, GeneralBuffAssets):
                     logger.info(f'Tap CG skip spot (1166,56) #{cg_taps}')
                     self.device.click(x=1166, y=56)
                     self.device.click_record_remove('Click')
+                # YYS-cg-stuck-exemption: device.click() → handle_control_check() →
+                # stuck_record_clear()，会把 LOGIN_CHECK 的 300s 豁免连 detect_record 一起清掉
+                # （日志里那句 "Waiting for set()" 就是证据）。15 戳打完 CG 还没开始播
+                # （冷启动/资源校验慢）时，循环只剩干等，最后一戳 +60s 就被通用看门狗
+                # 判卡死 → app_stop/app_start → CG 进度归零。实测不跳的 CG 要 ~164s
+                # 才到登录页，110s 的预算永远追不上 → 三连败 → Request human takeover
+                # → 实例进程直接退出（2026-11-17 04:0x 号B，之后 6 小时停在登录页）。
+                # 把豁免每轮补回去，最坏只是多等 ~190s，但一定能进登录页。
+                self.device.detect_record.add('LOGIN_CHECK')
                 continue
             cg_logged_in = True
             
