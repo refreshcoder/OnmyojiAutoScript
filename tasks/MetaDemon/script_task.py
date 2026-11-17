@@ -116,6 +116,42 @@ class Star56(GameUi, MetaDemonAssets):
     EYE_PIP_COL_GAP = 25          # 相邻两点 <=25px 归同一张卡（实测卡内间隔 3~5，卡间 74）
     EYE_PIP_SLOT = 9              # 星点间距，用于从点行起点算卡片中心
 
+    # YYS-md-boss-star: 「自己发现」槽位的星点行（与队列之眼同一套点阵，但更靠近、需按槽采样）。
+    # 实机量出：头像框 x 30..103 / y 133..218，星点带 y 202..220，6 槽 pitch=11、宽 9。
+    BOSS_PIP_Y = (202, 220)
+    BOSS_PIP_X0 = 29
+    BOSS_PIP_PITCH = 11
+    BOSS_PIP_WIDTH = 9
+    BOSS_PIP_LIT_MIN = 0.15    # 判定为点亮所需的亮核占比
+    BOSS_PIP_DARK_MAX = 0.10   # 判定为未点亮允许的最大占比
+    BOSS_PIP_GAP_MIN = 0.06    # 两簇必须分得开，否则视为读不出来
+
+    def read_own_boss_star(self, image) -> int:
+        """
+        数「自己发现」槽位的星点，得到上次运行留下的那只鬼王的精确星级。
+        只对自己发现槽位有效：好友发现区整块被压暗，实测采不到有效信号。
+        @return: 1..6 星级；0 = 读不出来（空槽 / 双峰自检不过），调用方退回 is_star56 粗判。
+        """
+        y0, y1 = self.BOSS_PIP_Y
+        ratios = []
+        for i in range(6):
+            x0 = self.BOSS_PIP_X0 + i * self.BOSS_PIP_PITCH
+            patch = image[y0:y1, x0:x0 + self.BOSS_PIP_WIDTH].astype(int).reshape(-1, 3)
+            r, g, b = patch[:, 0], patch[:, 1], patch[:, 2]
+            ratios.append(float(((r > 200) & (g > 120) & (b < 140)).mean()))
+        lit = sorted(v for v in ratios if v >= self.BOSS_PIP_LIT_MIN)
+        dark = sorted(v for v in ratios if v < self.BOSS_PIP_LIT_MIN)
+        if not lit:
+            return 0
+        if dark and (dark[-1] > self.BOSS_PIP_DARK_MAX
+                     or lit[0] - dark[-1] < self.BOSS_PIP_GAP_MIN):
+            # 分不开 = 没把握，宁可退回粗判
+            logger.debug(f'Boss star pips not separable: {[round(v, 2) for v in ratios]}')
+            return 0
+        star = len(lit)
+        logger.info(f'Boss star read from pips: {star} ({[round(v, 2) for v in ratios]})')
+        return star
+
     def detect_eye_cards(self, image) -> list[tuple[int, int, int]]:
         """
         数星点，识别队列面板里每张之眼卡的星级。
@@ -473,7 +509,7 @@ class ScriptTask(RightActivity, Battle, GeneralBattle, GeneralInvite, SwitchSoul
         stars = self.config.meta_demon.meta_demon_config.battle_stars
         if stars == self.ALL_STARS:
             return True
-        star = getattr(self, '_last_summon_star', 0)
+        star = getattr(self, '_last_summon_star', 0) or self.read_own_boss_star(self.device.image)
         if star:
             if star in stars:
                 return True
@@ -709,16 +745,17 @@ class ScriptTask(RightActivity, Battle, GeneralBattle, GeneralInvite, SwitchSoul
             return True
         return current > 0
 
-    def share_star_ok(self) -> bool:
+    def share_star_ok(self, star: int = None) -> bool:
         """
         YYS-md-star-multi: 当前这只鬼王该不该分享。
-        - 自己刚通过队列召唤的：星级就是选中的那档（精确到单星）；
-        - 槽位里本来就有鬼王 / 没走队列的：只能按 5-6 vs 1-4 粗判（is_star56）。
+        @param star: 已知的星级；None 时自己取（刚召唤的 -> 队列结果；否则 -> 数面板卡片的星点）
+        @return: True 可以分享；星级完全未知时呸退 is_star56 的 5-6 vs 1-4 粗判
         """
         stars = self.config.meta_demon.md_share.stars
         if stars == self.ALL_STARS:
             return True
-        star = getattr(self, '_last_summon_star', 0)
+        if star is None:
+            star = getattr(self, '_last_summon_star', 0) or self.read_own_boss_star(self.device.image)
         if star:
             if star in stars:
                 logger.info(f'Share demon: {star} star selected, go')
@@ -754,12 +791,15 @@ class ScriptTask(RightActivity, Battle, GeneralBattle, GeneralInvite, SwitchSoul
             logger.info('Share demon: no friend configured')
             return False
 
+        # YYS-md-boss-star: 星级要在还停在面板时读（进了详情页卡片就没了）
+        boss_star = getattr(self, '_last_summon_star', 0) or self.read_own_boss_star(self.device.image)
+
         # 没在详情页时先进入详情页，is_star56 依赖详情页的星级标记
         if not self.enter_boss_detail():
             logger.warning('Share demon: enter boss detail failed')
             return False
 
-        if not self.share_star_ok():
+        if not self.share_star_ok(boss_star):
             return False
 
         shared = []

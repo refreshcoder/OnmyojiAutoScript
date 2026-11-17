@@ -48,18 +48,34 @@ class FakeTask:
     EYE_PIP_MIN_RUN = Star56.EYE_PIP_MIN_RUN
     EYE_PIP_COL_GAP = Star56.EYE_PIP_COL_GAP
     EYE_PIP_SLOT = Star56.EYE_PIP_SLOT
+    BOSS_PIP_Y = Star56.BOSS_PIP_Y
+    BOSS_PIP_X0 = Star56.BOSS_PIP_X0
+    BOSS_PIP_PITCH = Star56.BOSS_PIP_PITCH
+    BOSS_PIP_WIDTH = Star56.BOSS_PIP_WIDTH
+    BOSS_PIP_LIT_MIN = Star56.BOSS_PIP_LIT_MIN
+    BOSS_PIP_DARK_MAX = Star56.BOSS_PIP_DARK_MAX
+    BOSS_PIP_GAP_MIN = Star56.BOSS_PIP_GAP_MIN
     active_star_plan = ScriptTask.active_star_plan
     share_star_ok = ScriptTask.share_star_ok
     own_boss_star_ok = ScriptTask.own_boss_star_ok
+    read_own_boss_star = Star56.read_own_boss_star
     detect_eye_cards = Star56.detect_eye_cards
 
-    def __init__(self, meta, last_star=0, star56=False):
+    def __init__(self, meta, last_star=0, star56=False, card_star=None):
         self.config = types.SimpleNamespace(meta_demon=meta)
+        self.device = types.SimpleNamespace(image=None)
         self._last_summon_star = last_star
         self._star56 = star56
+        self._card_star = card_star
 
     def is_star56(self):
         return self._star56
+
+    def read_own_boss_star(self, image):
+        # card_star 显式注入时用它（模拟读出某星级 / 读不出来），否则跑真实现处合成图
+        if self._card_star is not None:
+            return self._card_star
+        return Star56.read_own_boss_star(self, image)
 
 
 # ------------------------------------------------------------------ 迁移
@@ -147,11 +163,11 @@ def test_share_filter_uses_exact_star_when_we_summoned_it():
 
 
 def test_share_filter_falls_back_to_coarse_check_when_star_unknown():
-    assert FakeTask(md(share={5, 6}), last_star=0, star56=True).share_star_ok() is True
-    assert FakeTask(md(share={5, 6}), last_star=0, star56=False).share_star_ok() is False
-    assert FakeTask(md(share={3, 4}), last_star=0, star56=False).share_star_ok() is True
-    assert FakeTask(md(share={3, 4}), last_star=0, star56=True).share_star_ok() is False
-    assert FakeTask(md(share=ALL), last_star=0, star56=True).share_star_ok() is True
+    assert FakeTask(md(share={5, 6}), last_star=0, star56=True, card_star=0).share_star_ok() is True
+    assert FakeTask(md(share={5, 6}), last_star=0, star56=False, card_star=0).share_star_ok() is False
+    assert FakeTask(md(share={3, 4}), last_star=0, star56=False, card_star=0).share_star_ok() is True
+    assert FakeTask(md(share={3, 4}), last_star=0, star56=True, card_star=0).share_star_ok() is False
+    assert FakeTask(md(share=ALL), last_star=0, star56=True, card_star=0).share_star_ok() is True
 
 
 # ----------------------------------------------------------- 打手侧判定
@@ -164,19 +180,19 @@ def test_battle_filter_uses_exact_star_when_we_summoned_it():
 
 
 def test_battle_filter_falls_back_to_coarse_check_when_star_unknown():
-    # 上次运行留下的鬼王：只能按 5-6 vs 1-4 粗判
-    assert FakeTask(md(battle={1, 2, 3, 4}), last_star=0, star56=True).own_boss_star_ok() is False
-    assert FakeTask(md(battle={1, 2, 3, 4}), last_star=0, star56=False).own_boss_star_ok() is True
-    assert FakeTask(md(battle={5, 6}), last_star=0, star56=True).own_boss_star_ok() is True
-    assert FakeTask(md(battle=ALL), last_star=0, star56=True).own_boss_star_ok() is True
-    assert FakeTask(md(battle=set()), last_star=0, star56=False).own_boss_star_ok() is False
+    # 上次运行留下的鬼王，且卡片星点读不出来（card_star=0）：只能按 5-6 vs 1-4 粗判
+    assert FakeTask(md(battle={1, 2, 3, 4}), last_star=0, star56=True, card_star=0).own_boss_star_ok() is False
+    assert FakeTask(md(battle={1, 2, 3, 4}), last_star=0, star56=False, card_star=0).own_boss_star_ok() is True
+    assert FakeTask(md(battle={5, 6}), last_star=0, star56=True, card_star=0).own_boss_star_ok() is True
+    assert FakeTask(md(battle=ALL), last_star=0, star56=True, card_star=0).own_boss_star_ok() is True
+    assert FakeTask(md(battle=set()), last_star=0, star56=False, card_star=0).own_boss_star_ok() is False
 
 
 def test_legacy_only_star_1_4_true_behaves_as_before():
     # 旧「只打1-4星」= 勾 {1,2,3,4}：5/6 星不打，1-4 星照打
     m = md(legacy_oss=True)
-    assert FakeTask(m, last_star=0, star56=True).own_boss_star_ok() is False
-    assert FakeTask(m, last_star=0, star56=False).own_boss_star_ok() is True
+    assert FakeTask(m, last_star=0, star56=True, card_star=0).own_boss_star_ok() is False
+    assert FakeTask(m, last_star=0, star56=False, card_star=0).own_boss_star_ok() is True
     use, cand = FakeTask(m).active_star_plan()
     assert (use, cand) == (True, {1, 2, 3, 4})
 
@@ -221,6 +237,59 @@ def test_detect_eye_cards_sorts_ascending():
 def test_detect_eye_cards_is_empty_on_other_pages():
     task = FakeTask(MetaDemon())
     assert task.detect_eye_cards(np.zeros((720, 1280, 3), dtype=np.uint8)) == []
+
+
+def make_boss_card_image(star, dim=False):
+    """合成「自己发现」槽位：6 个星点，前 star 个亮。dim=True 模拟未点亮更暗。"""
+    img = np.zeros((720, 1280, 3), dtype=np.uint8)
+    y0, y1 = Star56.BOSS_PIP_Y
+    for i in range(6):
+        x0 = Star56.BOSS_PIP_X0 + i * Star56.BOSS_PIP_PITCH
+        color = (220, 150, 70) if i < star else (110, 110, 120)
+        img[y0 + 2:y1 - 2, x0:x0 + Star56.BOSS_PIP_WIDTH] = color
+    return img
+
+
+def test_read_own_boss_star_counts_lit_pips():
+    task = FakeTask(MetaDemon())
+    for star in (1, 2, 3, 4, 5, 6):
+        assert task.read_own_boss_star(make_boss_card_image(star)) == star, star
+
+
+def test_read_own_boss_star_empty_slot_returns_zero():
+    task = FakeTask(MetaDemon())
+    assert task.read_own_boss_star(np.zeros((720, 1280, 3), dtype=np.uint8)) == 0
+
+
+def test_read_own_boss_star_refuses_ambiguous_pips():
+    """双峰自检：点亮簇与未点亮簇分不开时返回 0，让调用方退回粗判。"""
+    task = FakeTask(MetaDemon())
+    img = make_boss_card_image(3)
+    y0, y1 = Star56.BOSS_PIP_Y
+    # 第 4 个槽只画满高度 1 列亮核 -> 占比 18/162≈0.11，落在 DARK_MAX(0.10) 之上、LIT_MIN(0.15) 之下
+    x0 = Star56.BOSS_PIP_X0 + 3 * Star56.BOSS_PIP_PITCH
+    img[y0:y1, x0:x0 + 1] = (220, 150, 70)
+    assert task.read_own_boss_star(img) == 0
+    # 反过来：把那个槽彻底点亮，就该读出 4 星
+    img[y0 + 2:y1 - 2, x0:x0 + Star56.BOSS_PIP_WIDTH] = (220, 150, 70)
+    assert task.read_own_boss_star(img) == 4
+
+
+def test_leftover_boss_uses_card_pips_instead_of_coarse_check():
+    # 上次运行留下的 3 星鬼王：旧逻辑只能判“非 5/6”；现在能拿到精确星级 3
+    m = md(battle={3})
+    t = FakeTask(m, last_star=0, star56=False, card_star=3)
+    assert t.own_boss_star_ok() is True
+    # 同样这只，如果勾的是 {4}，精确星级会拒掉（粗判则会误放行）
+    assert FakeTask(md(battle={4}), last_star=0, star56=False, card_star=3).own_boss_star_ok() is False
+    # 而卡片读不出来（card_star=0）时退回粗判，行为与改动前一致
+    assert FakeTask(md(battle={4}), last_star=0, star56=False, card_star=0).own_boss_star_ok() is True
+
+def test_share_filter_uses_card_pips_for_leftover_boss():
+    assert FakeTask(md(share={3, 4}), last_star=0, card_star=4).share_star_ok() is True
+    assert FakeTask(md(share={3, 4}), last_star=0, card_star=6, star56=True).share_star_ok() is False
+    # 读不出来 -> 退回 is_star56 粗判
+    assert FakeTask(md(share={5, 6}), last_star=0, card_star=0, star56=True).share_star_ok() is True
 
 
 if __name__ == '__main__':
