@@ -8,5 +8,17 @@
   "md_share_interval": "Poll Interval (min)",
   "md_share_interval_help": "Interval between runs in summon & share only mode. Default 5 minutes.",
   "md_share_star": "Share Star",
-  "md_share_star_help": "all=share 1-6 star; 1-4=share only 1-4 star; 5-6=share only 5/6 star. Default 5-6."
+  "md_share_star_help": "all=share 1-6 star; 1-4=share only 1-4 star; 5-6=share only 5/6 star. Default 5-6.",
+  "md_share_star_1": "Share 1-star",
+  "md_share_star_1_help": "Allow summoning and sharing 1-star demons. The eye queue has no 1-star eye (1-star comes from crafting), so this mainly affects the share filter.",
+  "md_share_star_2": "Share 2-star",
+  "md_share_star_2_help": "Allow summoning and sharing 2-star demons (grey single-leaf card, 2 lit pips).",
+  "md_share_star_3": "Share 3-star",
+  "md_share_star_3_help": "Allow summoning and sharing 3-star demons (purple double-leaf, 3 lit pips).",
+  "md_share_star_4": "Share 4-star",
+  "md_share_star_4_help": "Allow summoning and sharing 4-star demons (purple double-leaf, 4 lit pips).",
+  "md_share_star_5": "Share 5-star",
+  "md_share_star_5_help": "Allow summoning and sharing 5-star demons (red three-leaf, 5 lit pips).",
+  "md_share_star_6": "Share 6-star",
+  "md_share_star_6_help": "Allow summoning and sharing 6-star demons (red three-leaf, 6 lit pips)."
 }

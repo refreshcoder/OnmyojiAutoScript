@@ -23,7 +23,7 @@ from tasks.Component.GeneralInvite.general_invite import GeneralInvite
 from tasks.Component.SwitchSoul.switch_soul import SwitchSoul
 from tasks.GameUi.game_ui import GameUi
 from tasks.GameUi.page import page_main, page_shikigami_records
-from tasks.MetaDemon.config import MetaDemon, DefaultStrategy, Strategy, ShareStar
+from tasks.MetaDemon.config import MetaDemon, DefaultStrategy, Strategy
 from tasks.MetaDemon.assets import MetaDemonAssets
 from tasks.MetaDemon.state import MetaDemonState
 from tasks.Restart.assets import RestartAssets
@@ -32,6 +32,11 @@ from tasks.ActivityShikigami.assets import ActivityShikigamiAssets
 
 
 class Star56(GameUi, MetaDemonAssets):
+
+    # YYS-md-star-multi: 逐星多选用的星级集合
+    ALL_STARS = {1, 2, 3, 4, 5, 6}
+    LOW_STARS = {1, 2, 3, 4}
+    HIGH_STARS = {5, 6}
 
     @cached_property
     def cached_strategies(self) -> dict[str, list[int]]:
@@ -77,10 +82,12 @@ class Star56(GameUi, MetaDemonAssets):
 
     # YYS-md-star14 part3
     # ------------------------------------------------------------------------------------------------------------------
-    # YYS-md-star14: 只打1-4星 —— 用「裂变之眼召唤队列」挑 1-4 星之眼再召唤
-    # 队列面板里每档之眼一张卡、按星级升序排列（实机 5 档：2/3/4/5/6 星）；
-    # 2 星是灰底单叶（I_EYE_2STAR），3/4 星是紫底双叶（I_EYE_LOW），5/6 星是红底三叶。
-    # 取两个模板全部匹配里 x 最小的卡 = 手上最低一档 1-4 星之眼，从 2 星打起。
+    # YYS-md-star14 / YYS-md-star-multi：用「裂变之眼召唤队列」按星级挑之眼再召唤。
+    # 队列面板里每档之眼一张卡、按星级升序排列（实机 5 档：2/3/4/5/6 星）。
+    # 早期靠图标底色分档（2 星=灰底单叶 I_EYE_2STAR，3/4 星=紫底双叶 I_EYE_LOW，
+    # 5/6 星=红底三叶），分不开同档内的两星；现在改成数卡底部的 6 格星点（见 detect_eye_cards），
+    # 可以精确到单星，配合 md_share.share_star_1..6 六个复选框就能任意组合。
+    # 实机验证基准：cards_marked.png 的 4 张卡（真值 3/4/5/6）全部数对。
     # ------------------------------------------------------------------------------------------------------------------
     def open_eye_queue(self) -> bool:
         """点「全部队列」左边的裂变之眼图标，打开「裂变之眼召唤队列」面板"""
@@ -99,33 +106,86 @@ class Star56(GameUi, MetaDemonAssets):
         self.click(self.C_QUEUE_CLOSE, interval=1)
         sleep(0.5)
 
-    def summon_by_eye_queue(self, include_2star: bool = True) -> bool:
+    # YYS-md-star-multi: 队列里逐星识别之眼。
+    # 每张之眼卡底部都有一排 6 格星点，点亮数 = 星级（实机帧 cards_marked.png：
+    # 3/4/5/6 星卡分别亮 3/4/5/6 格）。直接数亮橙点比按图标底色分档（灰单叶=2、
+    # 紫双叶=3-4、红三叶=5-6）更细，而且不用给每个星级配模板。
+    EYE_PANEL_X = (380, 940)      # 星点行所在的 x 范围（队列面板卡片区）
+    EYE_PIP_Y = (362, 392)        # 星点行 y 范围，实测 ±6px 抖动不影响结果
+    EYE_PIP_MIN_RUN = 5           # 一个点亮星点宽 6~8px；卡框金边只有 4px，用它排除
+    EYE_PIP_COL_GAP = 25          # 相邻两点 <=25px 归同一张卡（实测卡内间隔 3~5，卡间 74）
+    EYE_PIP_SLOT = 9              # 星点间距，用于从点行起点算卡片中心
+
+    def detect_eye_cards(self, image) -> list[tuple[int, int, int]]:
         """
-        打开召唤队列 → 选最低档的 1-4 星之眼 → 点立即召唤 → 等鬼王详情页
-        @param include_2star: True=2星(灰底单叶)也纳入候选；False=只选3/4星(紫底双叶)
-        @return: True 已召唤成功；False 没剩可用之眼或面板异常（调用方别再盲点召唤）
+        数星点，识别队列面板里每张之眼卡的星级。
+        @return: [(星级, 点击x, 点击y), ...]，按星级升序；识别不到返回 []
+        """
+        x0, x1 = self.EYE_PANEL_X
+        y0, y1 = self.EYE_PIP_Y
+        band = image[y0:y1, x0:x1].astype(int)
+        r, g, b = band[:, :, 0], band[:, :, 1], band[:, :, 2]
+        # 点亮=亮橙(r高 g中 b低)；紫底(120,100,130)、红底(150,45,45)、未点亮的灰点(r≈g≈b) 全部排除
+        lit = (r > 195) & (g > 110) & (b < 140)
+        col = lit.sum(axis=0)
+
+        runs = []
+        i = 0
+        while i < len(col):
+            if col[i] < 3:
+                i += 1
+                continue
+            j = i
+            while j + 1 < len(col) and col[j + 1] >= 3:
+                j += 1
+            if j - i + 1 >= self.EYE_PIP_MIN_RUN:
+                runs.append((x0 + i, x0 + j))
+            i = j + 1
+
+        cards = []
+        for a, e in runs:
+            if cards and a - cards[-1][1] <= self.EYE_PIP_COL_GAP:
+                cards[-1] = (cards[-1][0], e, cards[-1][2] + 1)
+            else:
+                cards.append((a, e, 1))
+
+        out = [(n, a + self.EYE_PIP_SLOT * 3, (y0 + y1) // 2 - 40)
+               for a, e, n in cards if 1 <= n <= 6]
+        out.sort()
+        return out
+
+    def summon_by_eye_queue(self, stars: set[int]) -> tuple[bool, int]:
+        """
+        打开召唤队列 → 在已选星级里挑最低的一档之眼 → 点立即召唤 → 等鬼王详情页
+        @param stars: 允许召唤（并分享）的星级集合
+        @return: (是否成功, 实际用的星级)；失败时星级为 0，调用方别再盲点召唤
         """
         if not self.open_eye_queue():
-            return False
+            return False, 0
 
         self.screenshot()
-        matches = self.I_EYE_LOW.match_all_any(self.device.image)
-        if include_2star:
-            matches = matches + self.I_EYE_2STAR.match_all_any(self.device.image)
-        if not matches:
-            logger.warning(f'No {"1-4" if include_2star else "3-4"} star eye left in queue')
+        cards = self.detect_eye_cards(self.device.image)
+        if not cards:
+            logger.warning('Eye queue: no eye card detected by star pips')
             self.close_eye_queue()
-            return False
+            return False, 0
+        logger.info(f'Eye queue cards: {[(s, x, y) for s, x, y in cards]}')
 
-        score, x, y, w, h = min(matches, key=lambda m: m[1])
-        logger.info(f'Select lowest-tier 1-4 star eye at ({x}, {y}), score={score:.2f}')
-        self.device.click(x + w // 2, y + h // 2)
+        candidates = [c for c in cards if c[0] in stars]
+        if not candidates:
+            logger.warning(f'Eye queue: no card in selected stars {sorted(stars)}')
+            self.close_eye_queue()
+            return False, 0
+
+        star, cx, cy = min(candidates, key=lambda c: (c[0], c[1]))
+        logger.info(f'Select {star}-star eye at ({cx}, {cy})')
+        self.device.click(cx, cy)
         sleep(0.6)
 
         self.screenshot()
         if not self.appear(self.I_QUEUE_SUMMON):
             logger.warning('Eye queue panel closed unexpectedly')
-            return False
+            return False, 0
         self.appear_then_click(self.I_QUEUE_SUMMON, interval=1)
 
         timer = Timer(20).start()
@@ -133,12 +193,12 @@ class Star56(GameUi, MetaDemonAssets):
             sleep(1)
             self.screenshot()
             if self.appear(self.I_BATTLE_DEMON):
-                logger.info('Demon summoned by 1-4 star eye')
-                return True
+                logger.info(f'Demon summoned by {star}-star eye')
+                return True, star
             if timer.reached():
                 logger.warning('Summon by eye queue timeout')
                 self.close_eye_queue()
-                return False
+                return False, 0
 
 
 class ScriptTask(RightActivity, Battle, GeneralBattle, GeneralInvite, SwitchSoul, Star56):
@@ -606,6 +666,31 @@ class ScriptTask(RightActivity, Battle, GeneralBattle, GeneralInvite, SwitchSoul
             return True
         return current > 0
 
+    def share_star_ok(self) -> bool:
+        """
+        YYS-md-star-multi: 当前这只鬼王该不该分享。
+        - 自己刚通过队列召唤的：星级就是选中的那档（精确到单星）；
+        - 槽位里本来就有鬼王 / 没走队列的：只能按 5-6 vs 1-4 粗判（is_star56）。
+        """
+        stars = self.config.meta_demon.md_share.stars
+        if stars == self.ALL_STARS:
+            return True
+        star = getattr(self, '_last_summon_star', 0)
+        if star:
+            if star in stars:
+                logger.info(f'Share demon: {star} star selected, go')
+                return True
+            logger.info(f'Share demon: {star} star not in selected {sorted(stars)}, skip')
+            return False
+        is_star56 = self.is_star56()
+        if is_star56 and not (stars & self.HIGH_STARS):
+            logger.info('Share demon: 5/6 star but none of them selected, skip')
+            return False
+        if not is_star56 and not (stars & self.LOW_STARS):
+            logger.info('Share demon: 1-4 star but none of them selected, skip')
+            return False
+        return True
+
     def share_demon(self) -> bool:
         """
         把自己的鬼王分享给配置里的指定玩家。
@@ -631,14 +716,8 @@ class ScriptTask(RightActivity, Battle, GeneralBattle, GeneralInvite, SwitchSoul
             logger.warning('Share demon: enter boss detail failed')
             return False
 
-        if con.share_star != ShareStar.ALL:
-            is_star56 = self.is_star56()
-            if con.share_star in (ShareStar.STAR_1_4, ShareStar.STAR_3_4) and is_star56:
-                logger.info(f'Share demon: 5/6 star, skip (only share {con.share_star.value} star)')
-                return False
-            if con.share_star == ShareStar.STAR_5_6 and not is_star56:
-                logger.info('Share demon: not 5/6 star, skip (only share 5-6 star)')
-                return False
+        if not self.share_star_ok():
+            return False
 
         shared = []
         for name in friends:
@@ -843,6 +922,25 @@ class ScriptTask(RightActivity, Battle, GeneralBattle, GeneralInvite, SwitchSoul
         self.ui_click_until_disappear(self.I_UI_BACK_RED, interval=1)
         sleep(0.5)
 
+    def eye_queue_plan(self) -> tuple[bool, set[int]]:
+        """
+        YYS-md-star-multi: 本次召唤要不要走「裂变之眼召唤队列」、以及在队列里允许挑哪些星级。
+        直接点「寻找鬼王」会按默认之眼召唤（实测从 3 星起），星级不可控，
+        所以只要星级被限定（没勾满 6 档）就必须走队列（数星点选卡）。
+        @return: (是否走队列, 候选星级集合)
+        """
+        md_conf = self.config.meta_demon.meta_demon_config
+        con = self.config.meta_demon.md_share
+        if md_conf.only_summon_and_share and con.enable:
+            # 分享模式：以用户勾的星级为准（全 False 就是本轮不召唤）
+            queue_stars = con.stars
+        else:
+            # 打手模式：保持原行为，从最低档（2 星起）喂之眼
+            queue_stars = self.LOW_STARS
+        use_eye_queue = md_conf.only_star_1_4 or (
+            md_conf.only_summon_and_share and con.enable and queue_stars != self.ALL_STARS)
+        return use_eye_queue, queue_stars
+
     def find_demon(self, timeout: float = None) -> bool:
         """
         召唤鬼王
@@ -850,19 +948,16 @@ class ScriptTask(RightActivity, Battle, GeneralBattle, GeneralInvite, SwitchSoul
         @return:
         """
         logger.info('Find demon')
-        # YYS-md-star14 part2: 先用召唤队列挑最低档(从2星起) 1-4 星之眼，没得挑就不召唤。
-        # 分享模式同样走队列：share_star=1-4 时若直接点「寻找鬼王」，游戏会按默认之眼召唤
-        # （实测从3星起），而不是从2星开始喂。
-        md_conf = self.config.meta_demon.meta_demon_config
-        share_star = self.config.meta_demon.md_share.share_star
-        use_eye_queue = md_conf.only_star_1_4 or (
-            md_conf.only_summon_and_share
-            and share_star in (ShareStar.STAR_1_4, ShareStar.STAR_3_4))
-        # 「仅3-4星」：队列里只选紫底双叶之眼（2星灰底/5-6星红底都不碰）
-        include_2star = not (md_conf.only_summon_and_share and share_star == ShareStar.STAR_3_4)
-        if use_eye_queue and not self.summon_by_eye_queue(include_2star=include_2star):
-            logger.warning('No usable 1-4 star eye, skip summon')
-            return False
+        # YYS-md-star14 part2 / YYS-md-star-multi: 先走召唤队列挑之眼，没得挑就不召唤
+        # （星级判定见 eye_queue_plan / detect_eye_cards）。
+        use_eye_queue, queue_stars = self.eye_queue_plan()
+        self._last_summon_star = 0
+        if use_eye_queue:
+            ok, star = self.summon_by_eye_queue(queue_stars)
+            if not ok:
+                logger.warning(f'No usable eye in queue (stars={sorted(queue_stars)}), skip summon')
+                return False
+            self._last_summon_star = star
         timer = Timer(timeout).start() if timeout else None
         while 1:
             self.screenshot()

@@ -74,10 +74,20 @@ class Strategy(ConfigBase):
 
 
 class ShareStar(str, Enum):
+    """旧的下拉单选值，只用于配置迁移（现在改成了逐星复选框）"""
     ALL = 'all'          # 1-6 星都分享
     STAR_1_4 = '1-4'     # 只召唤并分享 1-4 星（从2星起）
     STAR_3_4 = '3-4'     # 只召唤并分享 3/4 星
     STAR_5_6 = '5-6'     # 只分享 5/6 星
+
+
+# 旧单选值 -> 逐星多选集合
+LEGACY_SHARE_STARS: dict[str, set[int]] = {
+    ShareStar.ALL.value: {1, 2, 3, 4, 5, 6},
+    ShareStar.STAR_1_4.value: {1, 2, 3, 4},
+    ShareStar.STAR_3_4.value: {3, 4},
+    ShareStar.STAR_5_6.value: {5, 6},
+}
 
 
 class ShareConfig(ConfigBase):
@@ -85,8 +95,18 @@ class ShareConfig(ConfigBase):
     enable: bool = Field(default=False, description='md_share_enable_help')
     # 好友昵称，中英文逗号、空格分隔，例如： "我的小号,好友B"
     friends: str = Field(default='', description='md_share_friends_help')
-    # 分享哪些星级：all / 1-4 / 3-4 / 5-6
-    share_star: ShareStar = Field(default=ShareStar.STAR_5_6, description='md_share_star_help')
+    # YYS-md-star-multi: 逐星多选（任意组合）。
+    # OASX 的控件类型只有 boolean/integer/number/string/enum/date_time/time(_delta)，
+    # 没有「多选下拉」：list[ShareStar] 走 API 只会得到 type:"array" 且没有 enumEnum
+    # （$ref 藏在 items 里，merge_value 取不到），前端渲染不出来。
+    # 所以用 6 个复选框表达多选，这已经是前端能画出的真·多选。
+    share_star_1: bool = Field(default=False, description='md_share_star_1_help')
+    share_star_2: bool = Field(default=False, description='md_share_star_2_help')
+    share_star_3: bool = Field(default=False, description='md_share_star_3_help')
+    share_star_4: bool = Field(default=False, description='md_share_star_4_help')
+    # 默认勾 5/6，与旧 share_star=5-6 的默认值一致
+    share_star_5: bool = Field(default=True, description='md_share_star_5_help')
+    share_star_6: bool = Field(default=True, description='md_share_star_6_help')
     # “只召唤并分享”模式下，两次运行之间的间隔（分钟）
     interval: int = Field(default=5, ge=1, le=180, description='md_share_interval_help')
     # 最长运行次数：每天（服务器日）成功分享的最大次数，0=不限；达到后不再每 interval 分钟运行
@@ -95,6 +115,11 @@ class ShareConfig(ConfigBase):
     def parse_friends(self) -> list[str]:
         friends = self.friends.replace('，', ',').replace(' ', '')
         return [f for f in friends.split(',') if f]
+
+    @property
+    def stars(self) -> set[int]:
+        """选中的星级集合（可能为空 = 什么都不分享）"""
+        return {n for n in range(1, 7) if getattr(self, f'share_star_{n}')}
 
 
 class MetaDemonConfig(ConfigBase):
@@ -139,12 +164,20 @@ class MetaDemon(ConfigBase):
     @model_validator(mode='before')
     @classmethod
     def validator_all(cls, v: dict) -> Any:
-        # 兼容旧字段 md_share.only_star56 -> md_share.share_star
         md_share = v.get('md_share')
-        if isinstance(md_share, dict) and 'only_star56' in md_share:
-            if 'share_star' not in md_share:
-                md_share['share_star'] = '5-6' if md_share['only_star56'] else 'all'
-            md_share.pop('only_star56', None)
+        if isinstance(md_share, dict):
+            # 兼容旧字段 md_share.only_star56 -> md_share.share_star
+            if 'only_star56' in md_share:
+                if 'share_star' not in md_share:
+                    md_share['share_star'] = '5-6' if md_share['only_star56'] else 'all'
+                md_share.pop('only_star56', None)
+            # YYS-md-star-multi: 旧的单选下拉 share_star -> 6 个逐星复选框
+            legacy = md_share.pop('share_star', None)
+            if legacy is not None and not any(f'share_star_{n}' in md_share for n in range(1, 7)):
+                sel = LEGACY_SHARE_STARS.get(str(legacy), LEGACY_SHARE_STARS[ShareStar.STAR_5_6.value])
+                # 必须 6 个全写：只把勾上的置 True 的话，没勾的会吃到默认值（5/6 默认 True）
+                for n in range(1, 7):
+                    md_share[f'share_star_{n}'] = n in sel
 
         strategy_count = v.get('meta_demon_config', {}).get('md_strategy_count', 1)
 
