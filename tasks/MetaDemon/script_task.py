@@ -439,6 +439,9 @@ class ScriptTask(RightActivity, Battle, GeneralBattle, GeneralInvite, SwitchSoul
                     target_group_team = self.cached_default_group_team
             if battle_processing and self.appear(self.I_BATTLE_DEMON):
                 logger.info(f'preset group team: {target_group_team}')
+                # YYS-md-damage-boost: 5/6 星挑战前把「2.5倍伤害」扳到配置要求的状态
+                if is_hard_boss:
+                    self.ensure_damage_boost(md_conf.high_star_damage_boost)
                 self.battle_boss(target_group_team[0], target_group_team[1])
                 if first_battle_for_easy_boss:
                     first_battle_for_easy_boss = False
@@ -1049,6 +1052,50 @@ class ScriptTask(RightActivity, Battle, GeneralBattle, GeneralInvite, SwitchSoul
             logger.info(f'召唤到高星鬼王: {detect_full_name}')
             self.config.notifier.push(content=f'召唤到高星鬼王: {detect_full_name}', title='超鬼王')
         return True
+
+    # ------------------------------------------------------------------------------------------------------------------
+    # YYS-md-damage-boost：挑战 5/6 星前校正「2.5倍伤害」开关
+    # ------------------------------------------------------------------------------------------------------------------
+    DAMAGE_BOOST_CIRCLE_OFFSET = 22   # 圆圈中心在文字左边界左边这么多（实机量出，误差 1px）
+
+    def damage_boost_state(self):
+        """
+        读当前「2.5倍伤害」状态，并记下点击点。
+        那一行会随右侧「阵容名」宽度左右偏移（实机 11-15 帧文字在 x=1170，
+        今天的帧在 x=1155），所以必须用匹配到的位置算点击点，不能写死坐标。
+        @return: True 已开启 / False 未开启 / None 这一行不在（不在鬼王详情页）
+        """
+        if not self.appear(self.I_MD_DAMAGE_TEXT):
+            return None
+        front = self.I_MD_DAMAGE_TEXT.roi_front
+        self._boost_click = (front[0] - self.DAMAGE_BOOST_CIRCLE_OFFSET, front[1] + front[3] // 2)
+        # 只认 OFF 态模板：行在但 OFF 圆找不到 = 已开启（二态，不需要 ON 模板）
+        return not self.appear(self.I_MD_DAMAGE_OFF)
+
+    def ensure_damage_boost(self, enable: bool, retries: int = 3) -> bool:
+        """
+        把「2.5倍伤害」校正到配置要求的状态。
+        @param enable: True 要求开启；False 要求关闭
+        @return: True 状态已正确；False 没找到那一行或反复点不过去
+        """
+        for i in range(retries):
+            self.screenshot()
+            on = self.damage_boost_state()
+            if on is None:
+                logger.warning('Damage boost row not found (not on boss detail page), skip correcting')
+                return False
+            if on == enable:
+                logger.info(f'2.5x damage boost already {"on" if enable else "off"}')
+                return True
+            x, y = self._boost_click
+            logger.info(f'2.5x damage boost is {"on" if on else "off"}, '
+                        f'click ({x}, {y}) to turn {"on" if enable else "off"} ({i + 1}/{retries})')
+            self.device.click(x, y)
+            # 别把 'Click' 存进 click_record，同键攒到 10 次会抛 GameTooManyClickError
+            self.device.click_record_remove('Click')
+            sleep(0.8)
+        logger.warning(f'2.5x damage boost still not {"on" if enable else "off"} after {retries} clicks')
+        return False
 
     def battle_boss(self, group: int = None, team: int = None) -> bool:
         """

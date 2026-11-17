@@ -32,5 +32,7 @@
   "md_battle_star_5": "Fight 5-star",
   "md_battle_star_5_help": "Fight 5-star demons (needs the recommended team; red three-leaf, 5 lit pips).",
   "md_battle_star_6": "Fight 6-star",
-  "md_battle_star_6_help": "Fight 6-star demons (needs the recommended team; red three-leaf, 6 lit pips)."
+  "md_battle_star_6_help": "Fight 6-star demons (needs the recommended team; red three-leaf, 6 lit pips).",
+  "md_high_star_damage_boost": "2.5x damage for 5/6-star",
+  "md_high_star_damage_boost_help": "Battler mode: before fighting a 5/6-star demon, correct the \"2.5x damage\" toggle on the boss detail page to this state (checked = on). The script reads the current state first and clicks at most 3 times. 1-4-star demons are untouched."
 }

@@ -37,6 +37,10 @@ class MetaDemonAssets:
 	I_RIGHT_ENTER = RuleImage(roi_front=(1181,224,46,22), roi_back=(1150,131,100,360), threshold=0.75, method="Template matching", file="./tasks/MetaDemon/md/md_right_enter.png")
 	# description 
 	I_ENTER2 = RuleImage(roi_front=(933,150,73,125), roi_back=(893,47,116,244), threshold=0.8, method="Template matching", file="./tasks/MetaDemon/md/md_enter2.png")
+	# 2.5倍伤害：未点亮态的圆圈按钮（只认 OFF 态：详情页上找不到 OFF 圆 = 已开启，二态不需要 ON 模板）
+	I_MD_DAMAGE_OFF = RuleImage(roi_front=(1126,506,42,38), roi_back=(1090,495,190,60), threshold=0.8, method="Template matching", file="./tasks/MetaDemon/md/md_damage_off.png")
+	# 2.5倍伤害行文字：与开关状态无关，用来定位那一行（右侧面板会随阵容名宽度左右偏移）
+	I_MD_DAMAGE_TEXT = RuleImage(roi_front=(1170,510,95,32), roi_back=(1090,495,190,60), threshold=0.8, method="Template matching", file="./tasks/MetaDemon/md/md_damage_text.png")
 	# 寻找鬼王 
 	I_FIND_DEMON = RuleImage(roi_front=(1140,582,86,81), roi_back=(1102,546,132,133), threshold=0.8, method="Template matching", file="./tasks/MetaDemon/md/md_find_demon.png")
 	# 点击战斗 

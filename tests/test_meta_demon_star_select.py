@@ -292,6 +292,82 @@ def test_share_filter_uses_card_pips_for_leftover_boss():
     assert FakeTask(md(share={5, 6}), last_star=0, card_star=0, star56=True).share_star_ok() is True
 
 
+# ------------------------------------------------------- 2.5倍伤害校正
+
+class _FakeRule:
+    """假 RuleImage：按脚本回答匹配结果，并把 roi_front 停在约定位置。"""
+    def __init__(self, results, front):
+        self.results = list(results)
+        self.front = list(front)
+
+    def match(self, image):
+        if not self.results:
+            return False
+        return self.results.pop(0)
+
+
+class FakeBoostTask:
+    """只跑 ensure_damage_boost 需要的接口，不碰设备。"""
+    DAMAGE_BOOST_CIRCLE_OFFSET = ScriptTask.DAMAGE_BOOST_CIRCLE_OFFSET
+    damage_boost_state = ScriptTask.damage_boost_state
+    ensure_damage_boost = ScriptTask.ensure_damage_boost
+
+    def __init__(self, text_results, off_results, front=(1170, 510, 95, 32)):
+        self.I_MD_DAMAGE_TEXT = _FakeRule(text_results, front)
+        self.I_MD_DAMAGE_OFF = _FakeRule(off_results, (1126, 506, 42, 38))
+        self.device = types.SimpleNamespace(image=None, clicks=[], click_record_remove=lambda _n: None)
+        self.device.click = lambda x, y: self.device.clicks.append((x, y))
+
+    def screenshot(self):
+        pass
+
+    def appear(self, rule):
+        ok = rule.match(None)
+        if ok:
+            rule.roi_front = rule.front
+        return ok
+
+
+def test_damage_boost_clicks_when_state_wrong():
+    # 要求开启，当前 OFF（行找到 + OFF 圆找到）-> 点一次 -> 变 ON -> 成功
+    t = FakeBoostTask(text_results=[True, True], off_results=[True, False])
+    assert t.ensure_damage_boost(True) is True
+    # 点击点 = 文字左边界 - 22，垂直居中（实机量出）
+    assert t.device.clicks == [(1170 - 22, 510 + 16)], t.device.clicks
+
+
+def test_damage_boost_does_nothing_when_already_right():
+    # 要求关闭，当前 OFF -> 不该点
+    t = FakeBoostTask(text_results=[True], off_results=[True])
+    assert t.ensure_damage_boost(False) is True
+    assert t.device.clicks == []
+    # 要求开启，当前 ON（行在、OFF 圆找不到）-> 也不该点
+    t = FakeBoostTask(text_results=[True], off_results=[False])
+    assert t.ensure_damage_boost(True) is True
+    assert t.device.clicks == []
+
+
+def test_damage_boost_skips_when_row_absent():
+    # 不在鬼王详情页：那一行找不到 -> 不盲点，直接返回 False
+    t = FakeBoostTask(text_results=[False], off_results=[])
+    assert t.ensure_damage_boost(True) is False
+    assert t.device.clicks == []
+
+
+def test_damage_boost_gives_up_after_three_clicks():
+    # 怎么点都不变（如点击未生效）：最多 3 次就收手，不无限循环
+    t = FakeBoostTask(text_results=[True] * 5, off_results=[True] * 5)
+    assert t.ensure_damage_boost(True) is False
+    assert len(t.device.clicks) == 3
+
+
+def test_damage_boost_click_tracks_shifted_row():
+    # 右侧面板因阵容名宽度左移（实机 1170 -> 1155），点击点要跟着变
+    t = FakeBoostTask(text_results=[True, True], off_results=[True, False], front=(1155, 510, 95, 32))
+    assert t.ensure_damage_boost(True) is True
+    assert t.device.clicks == [(1133, 526)], t.device.clicks
+
+
 if __name__ == '__main__':
     fns = [(n, f) for n, f in sorted(globals().items()) if n.startswith('test_') and callable(f)]
     failed = 0
