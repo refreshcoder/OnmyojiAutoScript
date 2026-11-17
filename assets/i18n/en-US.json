@@ -20,5 +20,17 @@
   "md_share_star_5": "Share 5-star",
   "md_share_star_5_help": "Allow summoning and sharing 5-star demons (red three-leaf, 5 lit pips).",
   "md_share_star_6": "Share 6-star",
-  "md_share_star_6_help": "Allow summoning and sharing 6-star demons (red three-leaf, 6 lit pips)."
+  "md_share_star_6_help": "Allow summoning and sharing 6-star demons (red three-leaf, 6 lit pips).",
+  "md_battle_star_1": "Fight 1-star",
+  "md_battle_star_1_help": "Fight 1-star demons. 1-star eyes come from crafting (the eye queue has no 1-star card), so this mainly gates an existing 1-star boss.",
+  "md_battle_star_2": "Fight 2-star",
+  "md_battle_star_2_help": "Fight 2-star demons; when summoning, the lowest selected tier is used (grey single-leaf card, 2 lit pips).",
+  "md_battle_star_3": "Fight 3-star",
+  "md_battle_star_3_help": "Fight 3-star demons (purple double-leaf card, 3 lit pips).",
+  "md_battle_star_4": "Fight 4-star",
+  "md_battle_star_4_help": "Fight 4-star demons (purple double-leaf card, 4 lit pips).",
+  "md_battle_star_5": "Fight 5-star",
+  "md_battle_star_5_help": "Fight 5-star demons (needs the recommended team; red three-leaf, 5 lit pips).",
+  "md_battle_star_6": "Fight 6-star",
+  "md_battle_star_6_help": "Fight 6-star demons (needs the recommended team; red three-leaf, 6 lit pips)."
 }

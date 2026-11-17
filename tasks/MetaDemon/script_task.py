@@ -274,10 +274,9 @@ class ScriptTask(RightActivity, Battle, GeneralBattle, GeneralInvite, SwitchSoul
         boss_timer = Timer(50)
         boss_timer.start()
         first_battle_for_easy_boss = True
-        # YYS-md-star14: 只打1-4星（只限制自己召唤的鬼王，好友分享的照旧）
-        only_star_1_4 = md_conf.only_star_1_4
+        # YYS-md-star-battle: 打手星级多选（只限制自己的鬼王，好友分享的照旧）
         max_demons = md_conf.max_demons
-        self_boss_skip = False  # 自己召唤出 5/6 星且开关开启时不挑战
+        self_boss_skip = False  # 自己召唤出不勾的星级时不挑战
         eye_exhausted = False  # YYS-md-star14 part3: 1-4 星之眼用完，本次不再召唤
         fought_slot = None  # 本次点击进入战斗的鬼王槽位: self/other1/other2
         demon_limit_reached = False  # 是否达到每日打鬼王上限
@@ -305,11 +304,11 @@ class ScriptTask(RightActivity, Battle, GeneralBattle, GeneralInvite, SwitchSoul
             # 先看自己有没有鬼王要打
             has_self_boss = (not self.appear(self.I_BOSS_EMPTY) and
                              (self.appear(self.I_BOSS_CONVENE) or self.appear(self.I_BOOS_PUBLIC)))
-            if has_self_boss and only_star_1_4 and self.is_star56():
-                # YYS-md-star14: 自己召唤的 5/6 星不打，留在槽位里等它过期
+            if has_self_boss and not self.own_boss_star_ok():
+                # YYS-md-star-battle: 星级不在勾选项里，留在槽位里等它过期
                 if not self_boss_skip:
-                    logger.info('Own boss is 5/6 star, skip it (only_star_1_4)')
-                    self.config.notifier.push(content='自己召唤出 5/6 星鬼王，已按「只打1-4星」跳过',
+                    logger.info('Own boss star not selected, skip it')
+                    self.config.notifier.push(content='自己召唤的鬼王星级不在「打手星级」勾选里，已跳过',
                                               title='超鬼王')
                     self_boss_skip = True
             elif has_self_boss:
@@ -445,6 +444,50 @@ class ScriptTask(RightActivity, Battle, GeneralBattle, GeneralInvite, SwitchSoul
     # ------------------------------------------------------------------------------------------------------------------
     # 面板定位 / 活动重进
     # ------------------------------------------------------------------------------------------------------------------
+    def active_star_plan(self) -> tuple[bool, set[int]]:
+        """
+        YYS-md-star-multi / YYS-md-star-battle: 本次召唤要不要走「裂变之眼召唤队列」、
+        以及在队列里允许挑哪些星级。
+
+        上供侧和打手侧各自一套星级勾选，互不干扰：
+          - 只召唤并分享（且分享已开启）-> md_share.share_star_1..6
+          - 其余（打手/自己打）        -> meta_demon_config.battle_star_1..6
+        直接点「寻找鬼王」会按默认之眼召唤（实测从 3 星起），星级不可控，
+        所以只要星级被限定（没勾满 6 档）就必须走队列（数星点选卡）。
+        """
+        md_conf = self.config.meta_demon.meta_demon_config
+        con = self.config.meta_demon.md_share
+        if md_conf.only_summon_and_share and con.enable:
+            stars = con.stars          # 上供侧
+        else:
+            stars = md_conf.battle_stars   # 打手侧
+        return stars != self.ALL_STARS, stars
+
+    def own_boss_star_ok(self) -> bool:
+        """
+        YYS-md-star-battle: 自己槽位里那只鬼王要不要打。
+        - 刚通过队列召唤的：星级就是选中的那档（精确到单星）；
+        - 上次运行留下的 / 没走队列的：只能按 5-6 vs 1-4 粗判（is_star56）。
+        好友分享的鬼王不走这里（照旧不受星级限制，不然白白浪费人家的好意）。
+        """
+        stars = self.config.meta_demon.meta_demon_config.battle_stars
+        if stars == self.ALL_STARS:
+            return True
+        star = getattr(self, '_last_summon_star', 0)
+        if star:
+            if star in stars:
+                return True
+            logger.info(f'Own boss is {star} star, not in battle stars {sorted(stars)}')
+            return False
+        is_star56 = self.is_star56()
+        if is_star56 and not (stars & self.HIGH_STARS):
+            logger.info('Own boss is 5/6 star, but none of them selected')
+            return False
+        if not is_star56 and not (stars & self.LOW_STARS):
+            logger.info('Own boss is 1-4 star, but none of them selected')
+            return False
+        return True
+
     def on_demon_panel(self) -> bool:
         """是否在超鬼王面板：与战斗 completion 的检查图一致，召唤按钮被暂时遮住时也能认出面板"""
         return (self.appear(self.I_FIND_DEMON) or self.appear(self.I_BATTLE_DEMON)
@@ -922,25 +965,6 @@ class ScriptTask(RightActivity, Battle, GeneralBattle, GeneralInvite, SwitchSoul
         self.ui_click_until_disappear(self.I_UI_BACK_RED, interval=1)
         sleep(0.5)
 
-    def eye_queue_plan(self) -> tuple[bool, set[int]]:
-        """
-        YYS-md-star-multi: 本次召唤要不要走「裂变之眼召唤队列」、以及在队列里允许挑哪些星级。
-        直接点「寻找鬼王」会按默认之眼召唤（实测从 3 星起），星级不可控，
-        所以只要星级被限定（没勾满 6 档）就必须走队列（数星点选卡）。
-        @return: (是否走队列, 候选星级集合)
-        """
-        md_conf = self.config.meta_demon.meta_demon_config
-        con = self.config.meta_demon.md_share
-        if md_conf.only_summon_and_share and con.enable:
-            # 分享模式：以用户勾的星级为准（全 False 就是本轮不召唤）
-            queue_stars = con.stars
-        else:
-            # 打手模式：保持原行为，从最低档（2 星起）喂之眼
-            queue_stars = self.LOW_STARS
-        use_eye_queue = md_conf.only_star_1_4 or (
-            md_conf.only_summon_and_share and con.enable and queue_stars != self.ALL_STARS)
-        return use_eye_queue, queue_stars
-
     def find_demon(self, timeout: float = None) -> bool:
         """
         召唤鬼王
@@ -950,7 +974,7 @@ class ScriptTask(RightActivity, Battle, GeneralBattle, GeneralInvite, SwitchSoul
         logger.info('Find demon')
         # YYS-md-star14 part2 / YYS-md-star-multi: 先走召唤队列挑之眼，没得挑就不召唤
         # （星级判定见 eye_queue_plan / detect_eye_cards）。
-        use_eye_queue, queue_stars = self.eye_queue_plan()
+        use_eye_queue, queue_stars = self.active_star_plan()
         self._last_summon_star = 0
         if use_eye_queue:
             ok, star = self.summon_by_eye_queue(queue_stars)

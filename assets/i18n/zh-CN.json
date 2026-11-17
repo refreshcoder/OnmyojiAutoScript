@@ -199,5 +199,17 @@
   "md_share_star_5": "分享5星",
   "md_share_star_5_help": "允许召唤并分享 5 星鬼王（队列里红底三叶、星点亮 5 格的那张卡）。",
   "md_share_star_6": "分享6星",
-  "md_share_star_6_help": "允许召唤并分享 6 星鬼王（队列里红底三叶、星点亮 6 格的那张卡）。"
+  "md_share_star_6_help": "允许召唤并分享 6 星鬼王（队列里红底三叶、星点亮 6 格的那张卡）。",
+  "md_battle_star_1": "打1星",
+  "md_battle_star_1_help": "挑战 1 星鬼王。1 星之眼来自合成（召唤队列里没有 1 星卡），勾选主要影响“槽位里已有 1 星鬼王打不打”。",
+  "md_battle_star_2": "打2星",
+  "md_battle_star_2_help": "挑战 2 星鬼王；召唤时会在勾里的档位中挑最低的一档之眼（队列里灰底单叶、星点亮 2 格）。",
+  "md_battle_star_3": "打3星",
+  "md_battle_star_3_help": "挑战 3 星鬼王；队列里紫底双叶、星点亮 3 格的那张卡。",
+  "md_battle_star_4": "打4星",
+  "md_battle_star_4_help": "挑战 4 星鬼王；队列里紫底双叶、星点亮 4 格的那张卡。",
+  "md_battle_star_5": "打5星",
+  "md_battle_star_5_help": "挑战 5 星鬼王（要用推荐阵容，耗时较长）；队列里红底三叶、星点亮 5 格。",
+  "md_battle_star_6": "打6星",
+  "md_battle_star_6_help": "挑战 6 星鬼王（要用推荐阵容，耗时较长）；队列里红底三叶、星点亮 6 格。"
 }

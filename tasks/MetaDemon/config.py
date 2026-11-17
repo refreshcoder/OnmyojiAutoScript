@@ -126,8 +126,15 @@ class MetaDemonConfig(ConfigBase):
     meta_crafting_card: bool = Field(default=True, description='craft_essence_help')
     auto_tea: bool = Field(default=False, description='auto_tea_help')
     auto_shared_boss: bool = Field(default=True, description='auto_shared_boss_help')
-    # YYS-md-star14: 只打1-4星 —— 自己召唤出 5/6 星鬼王时不挑战（好友分享的鬼王不受影响）
-    only_star_1_4: bool = Field(default=False, description='md_only_star14_help')
+    # YYS-md-star14 -> YYS-md-star-battle: 「只打 1-4 星」的布尔开关已拆成逐星多选（打手侧）。
+    # 上供侧（md_share.share_star_1..6）与打手侧（battle_star_1..6）是两套独立配置：
+    # 同一个号只会有一个模式生效（only_summon_and_share 决定走哪套），互不干扰。
+    battle_star_1: bool = Field(default=True, description='md_battle_star_1_help')
+    battle_star_2: bool = Field(default=True, description='md_battle_star_2_help')
+    battle_star_3: bool = Field(default=True, description='md_battle_star_3_help')
+    battle_star_4: bool = Field(default=True, description='md_battle_star_4_help')
+    battle_star_5: bool = Field(default=True, description='md_battle_star_5_help')
+    battle_star_6: bool = Field(default=True, description='md_battle_star_6_help')
     # extreme_notify: bool = Field(default=False, description='extreme_notify_help')
     md_strategy_count: int = Field(default=0, ge=0, description='md_strategy_count_help')
     md_use_strategy: bool = Field(default=False, description='md_use_strategy_help')
@@ -144,6 +151,11 @@ class MetaDemonConfig(ConfigBase):
     @classmethod
     def to_false(cls, v):
         return False
+
+    @property
+    def battle_stars(self) -> set[int]:
+        """打手侧勾选的星级集合（全 True = 不限星级，等价旧 only_star_1_4=False）"""
+        return {n for n in range(1, 7) if getattr(self, f'battle_star_{n}')}
 
     @field_validator('md_strategy_count', mode='after')
     @classmethod
@@ -178,6 +190,15 @@ class MetaDemon(ConfigBase):
                 # 必须 6 个全写：只把勾上的置 True 的话，没勾的会吃到默认值（5/6 默认 True）
                 for n in range(1, 7):
                     md_share[f'share_star_{n}'] = n in sel
+
+            # YYS-md-star-battle: 旧的「只打 1-4 星」开关 -> 打手侧逐星多选
+            md_config = v.get('meta_demon_config')
+            if isinstance(md_config, dict) and 'only_star_1_4' in md_config:
+                if not any(f'battle_star_{n}' in md_config for n in range(1, 7)):
+                    sel = {1, 2, 3, 4} if md_config['only_star_1_4'] else set(range(1, 7))
+                    for n in range(1, 7):
+                        md_config[f'battle_star_{n}'] = n in sel
+                md_config.pop('only_star_1_4', None)
 
         strategy_count = v.get('meta_demon_config', {}).get('md_strategy_count', 1)
 
