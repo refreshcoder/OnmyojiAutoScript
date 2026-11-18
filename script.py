@@ -319,6 +319,15 @@ class Script:
             # YYS-res-snapshot: 空闲等待时也顺手看一眼（手动停在召唤页时正好被抓到）
             self._yys_res_snapshot()
 
+            # YYS-idle-pending-patch: 等待期间被 task_call 排进来的任务（最典型是 Restart）
+            # 原本要等到 next_run 才会被执行：should_reload() 比的是 start_watching() 之后
+            # 记录的 mtime，而 task_call 的 save() 发生在 start_watching 之前，所以这条
+            # pending 永远看不见。实测 11-18 00:29:45 号B task_call('Restart')，Restart
+            # 直到 04:01:04 才跑 —— 中间 3 小时 31 分客户端已经崩回桌面（launcher3），
+            # 脚本一声不吭。到期任务出现就走「被打断」分支，让主循环重新取任务。
+            if self.pending_during_wait():
+                return False
+
             if self.config.should_reload():
                 return False
 
@@ -357,6 +366,18 @@ class Script:
                     logger.info('RES_SNAPSHOT ' + ' '.join(fields))
         except Exception:
             pass                                # 快照失败绝不影响调度
+
+    def pending_during_wait(self) -> bool:
+        """
+        空闲等待期间是否有任务已经到期（task_call 排进来的 Restart 就属于这类）。
+        @return: True 有到期任务，调用方应立刻结束等待。
+        """
+        self.config.update_scheduler()
+        pending = getattr(self.config, 'pending_task', None)
+        if pending:
+            logger.info(f'Pending task(s) appeared during wait: {[f.command for f in pending]}')
+            return True
+        return False
 
     def get_next_task(self) -> str:
         """
@@ -759,6 +780,19 @@ class Script:
             # deep_set(self.failure_record, keys=task, value=failed)
             self.failure_record[task] = failed
             if failed >= 3:
+                # YYS-restart-survive-patch: Restart 本身就是恢复任务，它连败三次不代表其他
+                # 任务不能跑。原本这里也是 Request human takeover + exit(1)（还可能顺手
+                # emulator_stop），整个实例停摆数小时：11-17 停 6 小时、11-18 停 5 小时 41 分。
+                # 改成：照发通知 + 按 failure_interval（实测 3 分钟）推迟 + 计数清零 + 继续跑。
+                if task == 'Restart':
+                    logger.critical('Restart failed 3 times in a row, delay and retry instead of exiting')
+                    self.config.notifier.push(
+                        title=f'{I18n.trans_zh_cn(task)}{task}',
+                        content=f"<{self.config_name}> 重启任务连续失败三次，已推迟后自动重试")
+                    self.failure_record[task] = 0
+                    self.config.task_delay(task=task, success=False)
+                    del_cached_property(self, 'config')
+                    continue
                 logger.critical(f"Task `{task}` failed 3 or more times.")
                 logger.critical("Possible reason #1: You haven't used it correctly. "
                                 "Please read the help text of the options.")
