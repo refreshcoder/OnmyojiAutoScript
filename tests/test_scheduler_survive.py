@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 import script as S  # noqa: E402
+from datetime import datetime, timedelta  # noqa: E402
 
 FAILS = []
 
@@ -47,11 +48,32 @@ class FakeScript:
     pending_during_wait = S.Script.pending_during_wait
 
 
+def task_fn(command, offset=0):
+    return SimpleNamespace(command=command, next_run=datetime.now() + timedelta(seconds=offset))
+
+
 def test_pending_during_wait_detects_due_task():
     f = FakeScript()
-    f.config = FakeConfig([SimpleNamespace(command='Restart')])
+    f.config = FakeConfig([task_fn('Restart')])
     check('有到期任务 -> True', f.pending_during_wait() is True)
     check('会先刷新调度器再判断', f.config.update_calls == 1)
+
+
+def test_pending_during_wait_debounce_no_spin():
+    # anti_ban 把 next_run 推到将来时，「打断 -> 重取 -> 又等到同一时间 -> 又打断」会
+    # 5 秒一轮空转。同一组 (command, next_run) 只打断一次。
+    f = FakeScript()
+    due = task_fn('Restart')
+    f.config = FakeConfig([due])
+    check('第一次打断', f.pending_during_wait() is True)
+    check('同一组 (command, next_run) 不重复打断', f.pending_during_wait() is False)
+    check('连续空转不会连续打断第三次', f.pending_during_wait() is False)
+    # 任务真跑过之后 next_run 变了，必须能再次打断
+    f.config = FakeConfig([task_fn('Restart', offset=-999)])
+    check('next_run 变化后重新打断', f.pending_during_wait() is True)
+    # 多了一个新到期任务也算变化
+    f.config = FakeConfig([task_fn('Restart', offset=-999), task_fn('WantedQuests', offset=-5)])
+    check('多一个到期任务时重新打断', f.pending_during_wait() is True)
 
 
 def test_pending_during_wait_quiet_when_nothing_due():
@@ -95,8 +117,8 @@ def test_login_giveup_path_is_not_human_takeover():
 
 
 if __name__ == '__main__':
-    for fn in [v for k, v in sorted(globals().items()) if k.startswith('test_')]:
-        print(fn.__name__)
-        fn()
+    for case in [v for k, v in sorted(globals().items()) if k.startswith('test_')]:
+        print(case.__name__)
+        case()
     print('\n%d failed' % len(FAILS))
     sys.exit(1 if FAILS else 0)

@@ -374,10 +374,17 @@ class Script:
         """
         self.config.update_scheduler()
         pending = getattr(self.config, 'pending_task', None)
-        if pending:
-            logger.info(f'Pending task(s) appeared during wait: {[f.command for f in pending]}')
-            return True
-        return False
+        if not pending:
+            return False
+        # 防抖：反封号策略（anti_ban）会把 next_run 推到将来，于是「有到期任务 -> 打断等待
+        # -> 重新取任务 -> 又等到同一个未来时间 -> 又看到同一个到期任务」会 5 秒一轮空转。
+        # 同一组 (command, next_run) 只打断一次；任务真跑过之后 next_run 会变，自然解锁。
+        signature = tuple(sorted((f.command, str(f.next_run)) for f in pending))
+        if signature == getattr(self, '_wait_break_signature', None):
+            return False
+        self._wait_break_signature = signature
+        logger.info(f'Pending task(s) appeared during wait: {[f.command for f in pending]}')
+        return True
 
     def get_next_task(self) -> str:
         """
