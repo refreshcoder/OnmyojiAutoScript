@@ -21,8 +21,20 @@ UPDATE_CONFIRM_MAX_CLICK = 3
 UPDATE_DOWNLOAD_TIMEOUT = 600
 
 
+# 开场 CG 唤出「跳过」最多戳几次：一次成功只要 1 戳（浮现后模板点），给 40 次是
+# 因为戳一次只隔 1.5s，40 戳 = 60s，再多说明不是 CG 的问题，不如退回干等
+CG_TAP_LIMIT = 40
+
+
 class LoginHandler(BaseTask, RestartAssets, GameUiAssets, GeneralBuffAssets):
     character: str
+
+    # 开场 CG 是信箱式：上下各一条纯黑边。实测 4 张 CG 帧黑边 mean=0.0，
+    # 而 25 张真实游戏帧（庭院/详情页/登录页/战斗）最差也有 21.3，两边都有余量。
+    CG_BAR_LIMIT = 15
+    # CG 本体画面区域中心（1280x720，黑边之外）：只有戳这里才会浮现「跳过」
+    CG_TAP_X = 640
+    CG_TAP_Y = 360
 
     def __init__(self, *wargs, **kwargs):
         super().__init__(*wargs, **kwargs)
@@ -82,6 +94,17 @@ class LoginHandler(BaseTask, RestartAssets, GameUiAssets, GeneralBuffAssets):
         self.device.stuck_record_clear()
         return True
 
+    def in_opening_cg(self) -> bool:
+        """
+        当前画面是不是开场 CG（用上下两条纯黑信箱边判定）。
+        只认 CG 才允许戳屏幕，避开 v1 在登录页盲戳误触「用户协议」的死局。
+        """
+        image = self.device.image
+        if image is None:
+            return False
+        return (float(image[0:80].mean()) < self.CG_BAR_LIMIT
+                and float(image[640:720].mean()) < self.CG_BAR_LIMIT)
+
     def _app_handle_login(self) -> bool:
         """
         最终是在庭院界面
@@ -92,10 +115,8 @@ class LoginHandler(BaseTask, RestartAssets, GameUiAssets, GeneralBuffAssets):
 
         confirm_timer = Timer(1.5, count=2).start()
         orientation_timer = Timer(10)
-        cg_timer = Timer(2)              # YYS-cg-skip-patch: 开场 CG 限频
-        cg_grace = Timer(20).start()     # 前 20s 不戳：那时游戏可能还没进 CG
-        cg_logged_in = False             # 见过登录页(I_LOGIN_8)之后不再戳
-        cg_taps = 0                      # 最多 15 戳，之后退回上游行为（纯等）
+        cg_timer = Timer(1.5)            # YYS-cg-skip-patch v2: 唤出「跳过」的限频
+        cg_taps = 0                      # 最多这么多戳，之后退回上游行为（纯等）
         login_success = False
         # 本次登录已处理过的 MPay 弹窗次数，用于给「关掉又重弹」封顶
         popup_handled = 0
@@ -141,6 +162,37 @@ class LoginHandler(BaseTask, RestartAssets, GameUiAssets, GeneralBuffAssets):
 
             # YYS-update-confirm-patch: 客户端「版本已更新，需下载额外资源」弹窗（必须先于其它页面识别）
             if self._handle_client_update():
+                continue
+
+            # YYS-cg-skip-patch v2: 开场 CG（超鬼王剧情动画）会插在登录页之前，也会插在点完「进入游戏」之后。
+            # v1 定点盲戳 (1166,56) 是错的：CG 期间「跳过」根本不显示，戳那里什么也不发生；
+            # 而登录页上 (1166,56) 正好落在「用户协议与隐私政策」的点击区，戳它会弹出「用户中心」
+            # 把 I_LOGIN_8 永久挡住（2026-11-18 10:0x 号A 15 戳后就是这个死局；号B 同一天
+            # 04:0x 三连败 Request human takeover 后停了 5 小时 41 分）。
+            # v2 先认出 CG（信箱式：上下两条纯黑边），再「戳画面本体把跳过唤出来 → 模板点跳过」，
+            # 全程不在认不出的页面上乱点。
+            if self.appear(self.I_LOGIN_CG_SKIP):
+                logger.info('Opening CG: 跳过 visible, click it')
+                self.click(self.I_LOGIN_CG_SKIP, interval=1)
+                # device.click() 会清掉 stuck record，CG 还要播几帧，把豁免补回去
+                self.device.detect_record.add('LOGIN_CHECK')
+                continue
+            if self.in_opening_cg():
+                if not self.device.app_is_running():
+                    raise GameStuckError('CG skip: game process gone during login')
+                if cg_taps < CG_TAP_LIMIT and cg_timer.reached_and_reset():
+                    cg_taps += 1
+                    logger.info(f'Opening CG: tap movie area ({self.CG_TAP_X}, {self.CG_TAP_Y}) to reveal 跳过 #{cg_taps}')
+                    self.device.click(x=self.CG_TAP_X, y=self.CG_TAP_Y)
+                    # 同键攒到 10 次会抛 GameTooManyClickError，这里只留日志不留账
+                    self.device.click_record_remove('Click')
+                self.device.detect_record.add('LOGIN_CHECK')
+                continue
+
+            # YYS-cg-skip-patch v2: 「用户中心」弹窗会把登录页整个挡住，认不出就只能空转到看门狗
+            if self.appear(self.I_LOGIN_USER_CENTER):
+                logger.info('Close 用户中心 popup blocking the login page')
+                self.click(self.C_LOGIN_USER_CENTER_CLOSE, interval=1.5)
                 continue
 
             # 取消继续战斗
@@ -231,35 +283,10 @@ class LoginHandler(BaseTask, RestartAssets, GameUiAssets, GeneralBuffAssets):
                 
             # 点击’进入游戏‘
             if not self.appear(self.I_LOGIN_8):
-                # YYS-cg-skip-patch: 开场 CG 白等 ~170s。CG 期间任意点击都会召唤出右上角
-                # 「跳过」(1280x720 实测 x1141-1192,y42-70)，定点戳它两次=召唤+按下。
-                # 必须把 'Click' 从 click_record 里摘掉：device.py:206 同一个键攒到 10 次就抛
-                # GameTooManyClickError，app_handle_login 重试耗尽后是 Request human takeover。
-                # 上限 15 戳：跳一次 CG 只要 2 戳；戳完还不行说明不是 CG 的问题（比如 I_LOGIN_8
-                # 自己没匹配上），继续戳反而可能在登录页右上角误触「用户协议」。
-                # 自更新会覆盖本补丁，之后重跑 .ops/patch-cg-skip.sh。
-                if not cg_logged_in and cg_taps < 15 and cg_grace.reached() and cg_timer.reached_and_reset():
-                    # YYS-update-confirm-patch: 空点前先确认客户端还活着。device.click() 会走
-                    # handle_control_check() → 清掉 stuck record，看门狗永远不触发，
-                    # 客户端崩了以后脚本会无限对着桌面点 (1166,56)（2026-11-11 号B 实测）。
-                    if not self.device.app_is_running():
-                        raise GameStuckError('CG skip patch: game process gone during login')
-                    cg_taps += 1
-                    logger.info(f'Tap CG skip spot (1166,56) #{cg_taps}')
-                    self.device.click(x=1166, y=56)
-                    self.device.click_record_remove('Click')
-                # YYS-cg-stuck-exemption: device.click() → handle_control_check() →
-                # stuck_record_clear()，会把 LOGIN_CHECK 的 300s 豁免连 detect_record 一起清掉
-                # （日志里那句 "Waiting for set()" 就是证据）。15 戳打完 CG 还没开始播
-                # （冷启动/资源校验慢）时，循环只剩干等，最后一戳 +60s 就被通用看门狗
-                # 判卡死 → app_stop/app_start → CG 进度归零。实测不跳的 CG 要 ~164s
-                # 才到登录页，110s 的预算永远追不上 → 三连败 → Request human takeover
-                # → 实例进程直接退出（2026-11-17 04:0x 号B，之后 6 小时停在登录页）。
-                # 把豁免每轮补回去，最坏只是多等 ~190s，但一定能进登录页。
-                self.device.detect_record.add('LOGIN_CHECK')
+                # 不在登录页也不是 CG（资源校验/登录中之类）：保持上游行为干等。
+                # 开场 CG 已在上面单独处理，这里不再盲戳。
                 continue
-            cg_logged_in = True
-            
+
             # 登录体验服时，点击“进入游戏”速度过快，可能会出现体验服的弹窗
             if self.appear(self.I_EARLY_SERVER):
                 if self.appear_then_click(self.I_EARLY_SERVER_CANCEL):
@@ -291,7 +318,12 @@ class LoginHandler(BaseTask, RestartAssets, GameUiAssets, GeneralBuffAssets):
 
         logger.critical('Login failed more than 3')
         logger.critical('Onmyoji server may be under maintenance, or you may lost network connection')
-        raise RequestHumanTakeover
+        # YYS-restart-survive-patch: 原本抛 RequestHumanTakeover，而 script.py:655 对它的处理是
+        # exit(1) —— 整个实例进程直接没了，不会自动再来，直到人手动点「启动」。
+        # 实测代价：2026-11-17 04:12 号B 停了 6 小时，2026-11-18 04:12 又停 5 小时 41 分。
+        # 改抛 GameStuckError 走 script.py:620：通知照发、10s 后重新 task_call Restart、进程活着，
+        # 维护结束/网络恢复时能自己爬起来。
+        raise GameStuckError('Login failed more than 3 times')
 
     def harvest(self):
         """

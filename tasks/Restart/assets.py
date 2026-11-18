@@ -91,6 +91,8 @@ class RestartAssets:
 	C_LOGIN_ENSURE_LOGIN_CHARACTER_IN_SAME_SVR = RuleClick(roi_front=(600,240,500,400), roi_back=(600,240,500,400), name="login_ensure_login_character_in_same_svr")
 	# 卷轴关闭区域点击(用户新增，用于点击I_LOGIN_SCROOLL_CLOSE的区域而不依赖图片识别) 
 	C_LOGIN_SCROLL_CLOSE_AREA = RuleClick(roi_front=(1181,634,28,39), roi_back=(1162,595,77,112), name="login_scroll_close_area")
+	# YYS-cg-skip-patch v2: 「用户中心」弹窗右上角的 X（实测字形中心 (1041,134)）
+	C_LOGIN_USER_CENTER_CLOSE = RuleClick(roi_front=(1030,123,22,22), roi_back=(1000,105,80,60), name="login_user_center_close")
 
 
 	# Image Rule Assets
@@ -106,6 +108,11 @@ class RestartAssets:
 	I_LOGIN_YELLOW_CLOSE = RuleImage(roi_front=(29,17,46,44), roi_back=(0,0,94,86), threshold=0.8, method="Template matching", file="./tasks/Restart/login/login_login_yellow_close.png")
 	# 用于判断是否出现登录选区的 
 	I_LOGIN_8 = RuleImage(roi_front=(178,572,53,60), roi_back=(1,547,241,105), threshold=0.8, method="Template matching", file="./tasks/Restart/login/login_login_8.png")
+	# YYS-cg-skip-patch v2: 开场 CG 的「跳过」按钮。它平时不显示，戳画面本体才会浮现；
+	# 实测 4 张 CG/登录页/庭院/详情页：按钮浮现 1.00，其余 <=0.33。
+	I_LOGIN_CG_SKIP = RuleImage(roi_front=(1139,43,54,30), roi_back=(1050,20,230,90), threshold=0.75, method="Template matching", file="./tasks/Restart/login/login_cg_skip.png")
+	# YYS-cg-skip-patch v2: 误触「用户协议与隐私政策」弹出来的「用户中心」标题，整个挡住登录页
+	I_LOGIN_USER_CENTER = RuleImage(roi_front=(584,124,111,31), roi_back=(500,100,300,80), threshold=0.75, method="Template matching", file="./tasks/Restart/login/login_user_center.png")
 	# 指定角色进入游戏,默认第一个 
 	I_LOGIN_SPECIFIC_SERVE = RuleImage(roi_front=(0,0,120,120), roi_back=(0,0,120,120), threshold=0.8, method="Template matching", file="./tasks/Restart/login/login_login_specific_serve.png")
 	# 下载插画 
