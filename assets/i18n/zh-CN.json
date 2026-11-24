@@ -83,6 +83,8 @@
   "md_only_star14_help": "自己召唤出5/6星鬼王时不挑战（好友分享的鬼王不受影响），只打1-4星；召唤时从2星之眼开始喂",
   "md_share_enable_help": "开启后，召唤鬼王后会把鬼王分享给下面配置的玩家。",
   "md_share_friends_help": "好友昵称，多个用逗号分隔，例如：我的小号,好友B。先在“好友”页找，找不到再去“跨区”页找。",
+  "md_fatigue_summon_first": "疲劳≥61优先召唤鬼王",
+  "md_fatigue_summon_first_help": "开启后，疲劳值达到61及以上且自己没有鬼王在线时，优先召唤鬼王（先于协战鬼王判定）；疲劳满后仍按原逻辑买茶/退出",
   "enable_switch_daily_training": "日常训练开启切换御魂",
   "enable_switch_cultivation_drills": "修行合训开启切换御魂",
   "demon_battle_config": "逢魔战斗内切换阵容",

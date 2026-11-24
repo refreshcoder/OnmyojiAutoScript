@@ -137,6 +137,7 @@ class MetaDemonConfig(ConfigBase):
     battle_star_6: bool = Field(default=True, description='md_battle_star_6_help')
     # YYS-md-damage-boost: 打 5/6 星鬼王前把「2.5倍伤害」校正到这个状态
     high_star_damage_boost: bool = Field(default=False, description='md_high_star_damage_boost_help')
+    md_fatigue_summon_first: bool = Field(default=True, description='md_fatigue_summon_first_help')
     # extreme_notify: bool = Field(default=False, description='extreme_notify_help')
     md_strategy_count: int = Field(default=0, ge=0, description='md_strategy_count_help')
     md_use_strategy: bool = Field(default=False, description='md_use_strategy_help')

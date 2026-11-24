@@ -33,10 +33,12 @@ class MetaDemonAssets:
 
 
 	# Image Rule Assets
-	# 右侧进去：只取法轮上半部，避开图标下方的倒计时角标（"34时"），角标一出现旧模板就废
-	I_RIGHT_ENTER = RuleImage(roi_front=(1181,224,46,22), roi_back=(1150,131,100,360), threshold=0.75, method="Template matching", file="./tasks/MetaDemon/md/md_right_enter.png")
+	# 右侧进去：ROI 只取法轮上半部，避开图标下方的倒计时角标（"34时"）
+	# 20261124 合并上游 041e8686：上游对同一个 bug 给了更紧的 ROI(32x22)+模板，
+	# 按「功能重叠只保留上游」的约定改用上游版本（我们原先是 (1181,224,46,22) 自制模板）
+	I_RIGHT_ENTER = RuleImage(roi_front=(1193,229,32,22), roi_back=(1167,131,87,382), threshold=0.75, method="Template matching", file="./tasks/MetaDemon/md/md_right_enter.png")
 	# description 
-	I_ENTER2 = RuleImage(roi_front=(933,150,73,125), roi_back=(893,47,116,244), threshold=0.8, method="Template matching", file="./tasks/MetaDemon/md/md_enter2.png")
+	I_ENTER2 = RuleImage(roi_front=(933,150,61,126), roi_back=(893,47,130,259), threshold=0.8, method="Template matching", file="./tasks/MetaDemon/md/md_enter2.png")
 	# 2.5倍伤害：未点亮态的圆圈按钮（只认 OFF 态：详情页上找不到 OFF 圆 = 已开启，二态不需要 ON 模板）
 	I_MD_DAMAGE_OFF = RuleImage(roi_front=(1126,506,42,38), roi_back=(1090,495,190,60), threshold=0.8, method="Template matching", file="./tasks/MetaDemon/md/md_damage_off.png")
 	# 2.5倍伤害行文字：与开关状态无关，用来定位那一行（右侧面板会随阵容名宽度左右偏移）
