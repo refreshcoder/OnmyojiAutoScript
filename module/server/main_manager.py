@@ -98,6 +98,11 @@ class MainManager(ConfigManager):
                 if coroutine_log_name not in tasks:
                     tasks[coroutine_log_name] = asyncio.create_task(script_p.coroutine_broadcast_log(),
                                                                     name=coroutine_log_name)
+                # YYS-supervisor-patch: 子进程死了就拉起来（见 ScriptProcess.coroutine_supervise）
+                coroutine_supervise_name = f'coroutine_supervise_{name}'
+                if coroutine_supervise_name not in tasks:
+                    tasks[coroutine_supervise_name] = asyncio.create_task(script_p.coroutine_supervise(),
+                                                                          name=coroutine_supervise_name)
 
     async def restart_processes(self, script_instances: list[str]):
         for instance in script_instances:

@@ -17,10 +17,29 @@ from tasks.Orochi.page import page_orochi
 from tasks.Orochi.config import Orochi, UserStatus, Layer
 from tasks.TrueOrochi.assets import TrueOrochiAssets
 from module.logger import logger
+from module.base.timer import Timer
 from module.exception import TaskEnd
 
 
+# YYS-orochi-member-timeout: 队员模式等不到队长的最长等待。
+# 原本这里没有任何上限，完全靠 device 的 300s 通用看门狗（stuck_record_add('BATTLE_STATUS_S')
+# -> stuck_timer_long）打断；而那个看门狗抛的是 GameStuckError，会被 script.py 记成一次
+# 「任务失败」，连败三次就是 Request human takeover -> exit(1)（进程没了没人拉起）。
+# 实测 2026-11-24：号B（队员）12:29:51 开始等，队长那轮 11:00 就因为邀请失败结束了，
+# 结果空跋 300s ×3（12:34:51 / 12:41:38 / 12:47:37）→ exit(1) → 停 8 小时 25 分。
+# 「等不到队长」不是任务失败，而是一种常态（队长是另一个号，可能今天就没开队），
+# 所以给它一个自己的短超时：90s 内没进房间就软跳过，15 分钟后再来看。
+MEMBER_NO_LEADER_SECONDS = 90
+MEMBER_RETRY_MINUTES = 15
+# 同一台号每小时最多推一条「等不到队长」通知，别把手机刷爆
+MEMBER_NOTIFY_INTERVAL = 3600
+
+
 class ScriptTask(GeneralBattle, GeneralInvite, GeneralBuff, GeneralRoom, GameUi, SwitchSoul, OrochiAssets, TrueOrochiAssets):
+    # YYS-orochi-member-timeout: 提成类属性，方便测试/临时调参（默认值见模块常量）
+    MEMBER_NO_LEADER_SECONDS = MEMBER_NO_LEADER_SECONDS
+    MEMBER_RETRY_MINUTES = MEMBER_RETRY_MINUTES
+    MEMBER_NOTIFY_INTERVAL = MEMBER_NOTIFY_INTERVAL
 
     def run(self) -> bool:
         # 御魂切换方式一
@@ -51,6 +70,8 @@ class ScriptTask(GeneralBattle, GeneralInvite, GeneralBuff, GeneralRoom, GameUi,
                 self.close_buff()
 
         success = True
+        # YYS-orochi-member-timeout: 队员模式等不到队长时置 True，用于区分「真失败」
+        self.orochi_no_leader = False
         match config.orochi_config.user_status:
             case UserStatus.LEADER: success = self.run_leader()
             case UserStatus.MEMBER: success = self.run_member()
@@ -72,12 +93,43 @@ class ScriptTask(GeneralBattle, GeneralInvite, GeneralBuff, GeneralRoom, GameUi,
             self.soul(is_open=False)
             self.close_buff()
         # 下一次运行时间
-        if success:
+        # YYS-orochi-member-timeout: 先判软跳过 —— run_member 正常收尾时也返回 True，
+        # 光看 success 分不出「打完达到上限」和「等不到队长就放弃」。
+        if self.orochi_no_leader:
+            # 等不到队长不是失败（不碰 failure_record，也不会连败三次把进程 exit(1)），
+            # 15 分钟后再来看有没有人开队。
+            # server=False 是关键：Orochi 的 server_update 是 11:00，不关的话
+            # task_delay 会直接推到明天 11:00。
+            self.set_next_run('Orochi', finish=True, success=True, server=False,
+                              target=datetime.now() + timedelta(minutes=self.MEMBER_RETRY_MINUTES))
+        elif success:
             self.set_next_run('Orochi', finish=True, success=True)
         else:
             self.set_next_run('Orochi', finish=False, success=False)
 
         raise TaskEnd
+
+    def notify_no_leader(self):
+        """
+        YYS-orochi-member-timeout: 队员模式等不到队长的通知（限频）。
+
+        这个状态可能持续一整天（队长号没开队 / 好友列表里找不到你），每 15 分钟推一条
+        会把手机刷爆，所以同一台号每小时最多一条。节流状态挂在 self.device 上：
+        Device 在同一个脚本进程里跨任务复用，而 task 模块每次 run 都会重新 load_module。
+        """
+        last = getattr(self.device, '_orochi_no_leader_notice_at', None)
+        now = datetime.now()
+        if last is not None and (now - last).total_seconds() < self.MEMBER_NOTIFY_INTERVAL:
+            return
+        self.device._orochi_no_leader_notice_at = now
+        try:
+            self.config.notifier.push(
+                title='御魂-队员模式等不到队长',
+                content=f'<{self.config_name}> 队员模式等了 {self.MEMBER_NO_LEADER_SECONDS} 秒没进房间，'
+                        f'已跳过本轮（不计失败），{self.MEMBER_RETRY_MINUTES} 分钟后再试。'
+                        f'请确认队长号那边正常开的。（每小时最多提醒一条）')
+        except Exception as e:
+            logger.warning(f'Push no-leader notification failed: {e}')
 
 
     def check_layer(self, layer: str) -> bool:
@@ -219,6 +271,9 @@ class ScriptTask(GeneralBattle, GeneralInvite, GeneralBuff, GeneralRoom, GameUi,
 
         # 进入战斗流程
         self.device.stuck_record_add('BATTLE_STATUS_S')
+        # YYS-orochi-member-timeout: 只在「干等」时计时：一旦进了房间/进了战斗就重置，
+        # 所以不会误伤正常的长时间挂机打本
+        no_leader_timer = Timer(self.MEMBER_NO_LEADER_SECONDS).start()
         while 1:
             self.screenshot()
 
@@ -234,17 +289,28 @@ class ScriptTask(GeneralBattle, GeneralInvite, GeneralBuff, GeneralRoom, GameUi,
                 break
 
             if self.check_then_accept():
+                no_leader_timer.reset()
                 continue
 
             if self.is_in_room():
                 self.device.stuck_record_clear()
+                no_leader_timer.reset()
                 if self.wait_battle(wait_time=self.config.orochi.invite_config.wait_time):
                     self.run_general_battle(config=self.config.orochi.general_battle_config)
                 else:
                     break
             # 队长秒开的时候，检测是否进入到战斗中
             elif self.check_take_over_battle(False, config=self.config.orochi.general_battle_config):
+                no_leader_timer.reset()
                 continue
+            elif no_leader_timer.reached():
+                # 等不到队长：软跳过（不计失败），把 stuck record 清掉，避免 300s 看门狗继续算账
+                logger.warning(f'No team leader within {self.MEMBER_NO_LEADER_SECONDS}s, '
+                               f'give up this round and retry in {MEMBER_RETRY_MINUTES}min')
+                self.device.stuck_record_clear()
+                self.orochi_no_leader = True
+                self.notify_no_leader()
+                break
 
         while 1:
             # 有一种情况是本来要退出的，但是队长邀请了进入的战斗的加载界面
