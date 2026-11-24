@@ -54,6 +54,7 @@ class FakeNotifier:
 
 class FakeConfig:
     def __init__(self):
+        self.config_name = '号B'   # 真实对象里实例名在 config 上（task 上没有 config_name）
         self.notifier = FakeNotifier()
         self.orochi = SimpleNamespace(
             invite_config=SimpleNamespace(wait_time=timedelta(minutes=2)),
@@ -69,7 +70,6 @@ def make_task(no_leader_seconds=0):
     t = ScriptTask.__new__(ScriptTask)
     t.device = FakeDevice()
     t.config = FakeConfig()
-    t.config_name = '号B'
     t.MEMBER_NO_LEADER_SECONDS = no_leader_seconds
     t.screenshot = lambda *a, **k: None
     t.appear_then_click = lambda *a, **k: False
@@ -101,6 +101,7 @@ def test_member_gives_up_when_no_leader():
     check('通知标题点明是队员等不到队长', '队长' in title and '队员' in title)
     check('通知里写清了「不计失败」+「15 分钟后再试」',
           '不计失败' in content and '15' in content)
+    check('通知里带上了实例名（取 self.config.config_name）', '<号B>' in content)
 
 
 def test_member_notify_is_rate_limited():

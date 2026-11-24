@@ -125,12 +125,11 @@ class ScriptTask(GeneralBattle, GeneralInvite, GeneralBuff, GeneralRoom, GameUi,
         try:
             self.config.notifier.push(
                 title='御魂-队员模式等不到队长',
-                content=f'<{self.config_name}> 队员模式等了 {self.MEMBER_NO_LEADER_SECONDS} 秒没进房间，'
+                content=f'<{self.config.config_name}> 队员模式等了 {self.MEMBER_NO_LEADER_SECONDS} 秒没进房间，'
                         f'已跳过本轮（不计失败），{self.MEMBER_RETRY_MINUTES} 分钟后再试。'
                         f'请确认队长号那边正常开的。（每小时最多提醒一条）')
         except Exception as e:
             logger.warning(f'Push no-leader notification failed: {e}')
-
 
     def check_layer(self, layer: str) -> bool:
         """
