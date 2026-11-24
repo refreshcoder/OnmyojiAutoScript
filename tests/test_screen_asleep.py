@@ -161,6 +161,32 @@ def test_screenshot_gives_up_after_three_tries():
     check('只唤醒了一次（限频生效）', len(s.wake_calls) == 1)
 
 
+def test_no_pointless_retries_when_wake_rate_limited():
+    # 唤醒 30s 限频：第一次黑会「唤醒+重拍」，之后同一窗口内再黑就别重拍了
+    # （CG 淡入淡出时的近黑帧 sum<1 也会走这条路，实测 5s 能刷 20 多条告警）
+    calls = []
+    s = FakeScreenshot([black_frame()] * 6)
+    real = s.screenshot_adb
+    s.screenshot_adb = lambda: (calls.append(1), real())[1]
+    image = s.screenshot()
+    check('第一次黑 -> 唤醒后重拍一次就停', len(calls) == 2)
+    check('返回的仍是黑图（不假装成功）', float(image.mean()) == 0.0)
+
+
+def test_near_black_counts_as_asleep():
+    # 实测息屏帧是 (0.0,0.0,0.0)，但 redroid 偶尔给 0.167/0.308 的近黑帧。
+    # get_color 返回通道均值，sum<1 即判定为黑（与上游一致）。
+    s = FakeScreenshot([])
+    im = np.zeros((720, 1280, 3), dtype=np.uint8)
+    im[0:10, 0:10] = 60       # 极少数亮像素 -> 通道均值 ~0.007（实测见过 0.167/0.308）
+    s.image = im
+    check('近黑帧（sum<1）也算黑', s.check_screen_black() is False)
+    im2 = np.zeros((720, 1280, 3), dtype=np.uint8)
+    im2[:] = 2                # 通道均值 2.0 -> sum=6，不算黑
+    s.image = im2
+    check('全图均匀暗灰（sum>1）不算睡屏', s.check_screen_black() is True)
+
+
 def test_keep_screen_on_sets_screen_off_timeout():
     from module.device.device import Device
     calls = []

@@ -74,7 +74,9 @@ class Screenshot(Adb, DroidCast, Scrcpy, Window, NemuIpc):
             if self.config.script.error.save_error:
                 self.screenshot_deque.append({'time': datetime.now(), 'image': self.image})
 
-            if self.check_screen_size() and self.check_screen_black():
+            if not self.check_screen_size():
+                continue
+            if self.check_screen_black():
                 break
 
             # YYS-screen-asleep-patch: 纯黑截图 = 模拟器息屏了，先唤醒再重拍。
@@ -84,6 +86,12 @@ class Screenshot(Adb, DroidCast, Scrcpy, Window, NemuIpc):
             # 14 小时 45 分（11-23 21:03 号B）就是这么来的。
             if self._wake_up_screen():
                 continue
+            # 没发唤醒（30s 限频 / adb 异常）就不要再拍：除了 uiautomator2 刚卸掉
+            # minicap 需要重拍，其他情况再拍也是黑的，只会刷日志浪费时间。
+            # （CG 淡入淡出时的近黑帧 sum<1 也会走到这里，实测 5s 内能刷 20 多条告警）
+            if self.config.script.device.screenshot_method == 'uiautomator2':
+                continue
+            break
 
         return self.image
 
@@ -96,8 +104,12 @@ class Screenshot(Adb, DroidCast, Scrcpy, Window, NemuIpc):
         if not self._wakeup_interval.reached():
             return False
         self._wakeup_interval.reset()
-        logger.warning('Screenshot is pure black, the emulator screen may be asleep, '
-                       'sending KEYCODE_WAKEUP (224)')
+        try:
+            color = get_color(self.image, area=(0, 0, 1280, 720))
+        except Exception:
+            color = None
+        logger.warning(f'Screenshot is (near) pure black {color}, the emulator screen may be asleep, '
+                       f'sending KEYCODE_WAKEUP (224)')
         try:
             self.adb_shell(['input', 'keyevent', '224'])
         except Exception as e:
@@ -293,9 +305,9 @@ class Screenshot(Adb, DroidCast, Scrcpy, Window, NemuIpc):
                 self.uninstall_minicap()
                 return False
             else:
-                logger.warning(f'Received pure black screenshots from emulator, color: {color}')
-                logger.warning(f'Screenshot method {self.config.script.device.screenshot_method}'
-                               f'may not work on emulator `{self.serial}`, or the emulator is not fully started')
+                # YYS-screen-asleep-patch: 这里不再打「Received pure black screenshots」，
+                # 因为现在每张截图都查（不再一次闩死），CG 淡入淡出时的近黑帧会把日志刷满；
+                # 真正的告警由 _wake_up_screen() 每 30s 一条拍出来（带颜色值）。
                 if self.is_mumu_family:
                     if self.config.script.device.screenshot_method == 'DroidCast':
                         self.droidcast_stop()
