@@ -23,9 +23,11 @@ from module.logger import logger
 
 class Screenshot(Adb, DroidCast, Scrcpy, Window, NemuIpc):
     _screen_size_checked = False
-    _screen_black_checked = False
     _minicap_uninstalled = False
     _screenshot_interval = Timer(0.1)
+    # YYS-screen-asleep-patch: 唤醒限频。息屏时每张截图都是黑的，不限频会每次重拍都发
+    # 一个 keyevent；30s 足够把「真的息屏」和「偶发黑帧」区分开。
+    _wakeup_interval = Timer(30)
     _last_save_time = {}
     image: np.ndarray
 
@@ -56,7 +58,7 @@ class Screenshot(Adb, DroidCast, Scrcpy, Window, NemuIpc):
         self._screenshot_interval.wait()
         self._screenshot_interval.reset()
 
-        for _ in range(2):
+        for _ in range(3):
             method = self.screenshot_methods.get(
                 self.config.script.device.screenshot_method,
                 self.screenshot_adb  # 第二个参数默认的是screenshot_adb
@@ -74,10 +76,36 @@ class Screenshot(Adb, DroidCast, Scrcpy, Window, NemuIpc):
 
             if self.check_screen_size() and self.check_screen_black():
                 break
-            else:
+
+            # YYS-screen-asleep-patch: 纯黑截图 = 模拟器息屏了，先唤醒再重拍。
+            # 红窝/redroid 息屏后 screencap 就是一张全黑图，而 input tap / am start 都
+            # 唤不醒（实测 keyevent 26 息屏 -> tap 640,360 -> 仍 Asleep、mean=0.00 ->
+            # keyevent 224 -> Awake），所以不主动唤醒就会永远黑下去：整个实例停摆
+            # 14 小时 45 分（11-23 21:03 号B）就是这么来的。
+            if self._wake_up_screen():
                 continue
 
         return self.image
+
+    def _wake_up_screen(self) -> bool:
+        """
+        屏幕疑似熄灭时发 KEYCODE_WAKEUP。
+
+        :return: True 表示刚尝试唤醒过（调用方应重拍），False 表示这次跳过（限频或异常）
+        """
+        if not self._wakeup_interval.reached():
+            return False
+        self._wakeup_interval.reset()
+        logger.warning('Screenshot is pure black, the emulator screen may be asleep, '
+                       'sending KEYCODE_WAKEUP (224)')
+        try:
+            self.adb_shell(['input', 'keyevent', '224'])
+        except Exception as e:
+            # 唤醒失败不要抛：可能是 adb 瞬断，交给上层重拍/重连逻辑
+            logger.warning(f'Failed to wake up screen: {e}')
+            return False
+        time.sleep(1.0)
+        return True
 
     def _handle_orientated_image(self, image):
         """
@@ -245,10 +273,9 @@ class Screenshot(Adb, DroidCast, Scrcpy, Window, NemuIpc):
         return self.image.shape  == (720, 1280, 3)
 
     def check_screen_black(self):
-        if self._screen_black_checked:
-            return True
-        # Check screen color
-        # May get a pure black screenshot on some emulators.
+        # YYS-screen-asleep-patch: 上游这里是「查过一次纯黑就永久关掉检查」（_screen_black_checked），
+        # 结果是跑了几小时之后息屏没人发现（11-23 号B 就是这样停了 14h45m）。
+        # 全图均值只要 ~0.3ms，每次截图都查。
         color = get_color(self.image, area=(0, 0, 1280, 720))
         if sum(color) < 1:
             # if self.config.Emulator_Serial == 'wsa-0':
@@ -264,7 +291,6 @@ class Screenshot(Adb, DroidCast, Scrcpy, Window, NemuIpc):
                 logger.warning(f'Received pure black screenshots from emulator, color: {color}')
                 logger.warning('Uninstall minicap and retry')
                 self.uninstall_minicap()
-                self._screen_black_checked = False
                 return False
             else:
                 logger.warning(f'Received pure black screenshots from emulator, color: {color}')
@@ -275,10 +301,8 @@ class Screenshot(Adb, DroidCast, Scrcpy, Window, NemuIpc):
                         self.droidcast_stop()
                     else:
                         logger.warning('If you are using MuMu X, please upgrade to version >= 12.1.5.0')
-                self._screen_black_checked = False
                 return False
         else:
-            self._screen_black_checked = True
             return True
 
 

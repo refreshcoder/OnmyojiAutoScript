@@ -32,6 +32,12 @@ class LoginHandler(BaseTask, RestartAssets, GameUiAssets, GeneralBuffAssets):
     # 开场 CG 是信箱式：上下各一条纯黑边。实测 4 张 CG 帧黑边 mean=0.0，
     # 而 25 张真实游戏帧（庭院/详情页/登录页/战斗）最差也有 21.3，两边都有余量。
     CG_BAR_LIMIT = 15
+    # 但「上下全黑」本身不够：红窝/redroid 息屏后 screencap 就是一张纯黑图（mean=0.0），
+    # 上下黑、中间也黑，会把这个死局误判成 CG 而无限干戳（11-14 起 号B 就是这么卡的）。
+    # 所以再要求中间画面带里真有内容：实测真 CG 帧 mid=46.2/67.8，纯黑图 mid=0.0，
+    # 登录页 mid=149.7。取 20 留足余量；万一 CG 正在淡入淡出（mid<20），最坏也只是
+    # 少戳一帧，1.5s 后下一帧正常 —— 不会比上游「干等」更差。
+    CG_CONTENT_MIN = 20
     # CG 本体画面区域中心（1280x720，黑边之外）：只有戳这里才会浮现「跳过」
     CG_TAP_X = 640
     CG_TAP_Y = 360
@@ -98,12 +104,15 @@ class LoginHandler(BaseTask, RestartAssets, GameUiAssets, GeneralBuffAssets):
         """
         当前画面是不是开场 CG（用上下两条纯黑信箱边判定）。
         只认 CG 才允许戳屏幕，避开 v1 在登录页盲戳误触「用户协议」的死局。
+        上下黑还不够：息屏后整张截图都是纯黑，那也会满足「上下黑」，必须再要求
+        中间画面带里有内容，否则息屏死局会被当成 CG 无限戳下去。
         """
         image = self.device.image
         if image is None:
             return False
         return (float(image[0:80].mean()) < self.CG_BAR_LIMIT
-                and float(image[640:720].mean()) < self.CG_BAR_LIMIT)
+                and float(image[640:720].mean()) < self.CG_BAR_LIMIT
+                and float(image[200:520].mean()) >= self.CG_CONTENT_MIN)
 
     def _app_handle_login(self) -> bool:
         """

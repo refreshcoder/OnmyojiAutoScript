@@ -75,10 +75,33 @@ class Device(DesktopDevice, Platform, Screenshot, Control, AppControl):
             _ = self.emulator_instance
 
         self.screenshot_interval_set()
+        # YYS-screen-asleep-patch: 必备，否则游戏一不在前台就息屏（见函数注释）
+        self.keep_screen_on()
 
         # Auto-select the fastest screenshot method
         if self.config.script.device.screenshot_method == 'auto':
             self.run_simple_screenshot_benchmark()
+
+    def keep_screen_on(self):
+        """
+        禁止模拟器息屏。
+
+        红窝/redroid 默认 screen_off_timeout=60s，而 stay_on_while_plugged_in 对它们无效
+        （电池状态报 AC/USB/Wireless 全部未充电）。于是只要游戏进程不在前台（崩回
+        launcher3、Restart 的 App stop 期间、脚本自己重新起的空窗）就 60s 息屏。
+        息屏后 screencap 是一张纯黑图，且 input tap / am start 都唤不醒，只有
+        keyevent 224 可以（2026-11-24 在 192.168.1.206 实测），所以息屏是单向死局：
+        所有页面识别全挂，登录循环把纯黑当成开场 CG 干戳 40 次、等 300s、三连败、
+        重启、又黑。11-23 21:03 起 号B 停了 14 小时 45 分就是这个。
+
+        2147483647 = Integer.MAX_VALUE，Android 对 SCREEN_OFF_TIMEOUT 的「永不息屏」。
+        """
+        try:
+            self.adb_shell(['settings', 'put', 'system', 'screen_off_timeout', '2147483647'])
+            timeout = self.adb_shell(['settings', 'get', 'system', 'screen_off_timeout'])
+            logger.attr('Screen_off_timeout', str(timeout).strip())
+        except Exception as e:
+            logger.warning(f'Failed to disable screen off: {e}')
 
     def run_simple_screenshot_benchmark(self):
         """
