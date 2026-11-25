@@ -108,14 +108,18 @@ class RestartAssets:
 	I_LOGIN_YELLOW_CLOSE = RuleImage(roi_front=(29,17,46,44), roi_back=(0,0,94,86), threshold=0.8, method="Template matching", file="./tasks/Restart/login/login_login_yellow_close.png")
 	# 用于判断是否出现登录选区的 
 	I_LOGIN_8 = RuleImage(roi_front=(178,572,53,60), roi_back=(1,547,241,105), threshold=0.8, method="Template matching", file="./tasks/Restart/login/login_login_8.png")
+	# YYS-login-badge-patch: 2026-11-25 客户端更新后，登录页左下角的「适龄提示」徽章
+	# 从绿色 8+ 换成了橙色 16+，位置也从 x=178 挑到了 x=13。旧模板匹配分从 1.00 掉到 0.58，
+	# 而它是「我现在在登录页」的闸门，于是两台号都卡在 Waiting for {'LOGIN_CHECK'} 干等。
+	# 两个模板都认：徽章内容/位置跟着客户端版本变，不能只留新的那张。
+	I_LOGIN_8_16 = RuleImage(roi_front=(13,564,53,57), roi_back=(1,547,241,105), threshold=0.8, method="Template matching", file="./tasks/Restart/login/login_login_8_16.png")
 	# YYS-cg-skip-patch v2: 开场 CG 的「跳过」按钮。它平时不显示，戳画面本体才会浮现；
 	# 实测 4 张 CG/登录页/庭院/详情页：按钮浮现 1.00，其余 <=0.33。
 	I_LOGIN_CG_SKIP = RuleImage(roi_front=(1139,43,54,30), roi_back=(1050,20,230,90), threshold=0.75, method="Template matching", file="./tasks/Restart/login/login_cg_skip.png")
 	# YYS-cg-skip-patch v2: 误触「用户协议与隐私政策」弹出来的「用户中心」标题，整个挡住登录页
 	I_LOGIN_USER_CENTER = RuleImage(roi_front=(584,124,111,31), roi_back=(500,100,300,80), threshold=0.75, method="Template matching", file="./tasks/Restart/login/login_user_center.png")
 	# 指定角色进入游戏,默认第一个 
-	I_LOGIN_SPECIFIC_SERVE = RuleImage(roi_front=(0,0,120,120), roi_back=(0,0,120,120), threshold=0.8, method="Template matching", file="./tasks/Restart/login/login_login_specific_serve.png")
-	# 下载插画 
+	I_LOGIN_SPECIFIC_SERVE = RuleImage(roi_front=(0,0,120,120), roi_back=(0,0,120,120), threshold=0.8, method="Template matching", file="./tasks/Restart/login/login_login_specific_serve.png")	# 下载插画 
 	I_LOGIN_LOAD_DOWN = RuleImage(roi_front=(711,450,153,58), roi_back=(711,450,153,58), threshold=0.8, method="Template matching", file="./tasks/Restart/login/login_login_load_down.png")
 	# YYS-update-confirm-patch: 客户端「版本已更新，需下载额外资源」弹窗的「确定」按钮
 	I_UPDATE_CONFIRM = RuleImage(roi_front=(700,401,114,48), roi_back=(560,320,320,180), threshold=0.8, method="Template matching", file="./tasks/Restart/login/login_update_confirm.png")

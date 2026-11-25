@@ -74,7 +74,9 @@ class LoginHandler(BaseTask, RestartAssets, GameUiAssets, GeneralBuffAssets):
             return False
 
         # 下载完成：客户端自己重启回登录页（或直接落到庭院），把流程交回去
-        if self.appear(self.I_LOGIN_8) or self.appear(self.I_BUFF_1):
+        # YYS-login-badge-patch: 登录页的「适龄提示」徽章随客户端版本变（8+/16+），
+        # 这里也要两个都认，否则下完资源后永远等不到「下载完成」
+        if self.appear(self.I_LOGIN_8) or self.appear(self.I_LOGIN_8_16) or self.appear(self.I_BUFF_1):
             self._update_dl_timer = None
             clicked = getattr(self, '_update_clicks', 0)
             self._update_clicks = 0
@@ -291,7 +293,12 @@ class LoginHandler(BaseTask, RestartAssets, GameUiAssets, GeneralBuffAssets):
                 self.device.click(x=106, y=535)
                 
             # 点击’进入游戏‘
-            if not self.appear(self.I_LOGIN_8):
+            # YYS-login-badge-patch: 2026-11-25 客户端更新（2.8.85.2408650）后，登录页左下角的
+            # 「适龄提示」徽章从绿色 8+ + x=178 换成了橙色 16+ + x=13，旧 I_LOGIN_8 匹配分
+            # 掉到 0.58（阈值 0.8）。它是「现在在登录页」的闸门，认不出来就一切都不做：
+            # 两台号都卡在 Waiting for {'LOGIN_CHECK'}，300s 看门狗 → 重启客户端 → 又卡，
+            # 每轮 634s 无限循环（09:57 / 10:08 / 10:19 号A，10:07 / 10:17 号B）。
+            if not (self.appear(self.I_LOGIN_8) or self.appear(self.I_LOGIN_8_16)):
                 # 不在登录页也不是 CG（资源校验/登录中之类）：保持上游行为干等。
                 # 开场 CG 已在上面单独处理，这里不再盲戳。
                 continue
