@@ -484,6 +484,11 @@ class ScriptTask(GeneralBattle, GeneralInvite, GeneralBuff, GeneralRoom, GameUi,
         logger.info("Start battle process")
         while 1:
             self.screenshot()
+            # YYS-soul-drop-event-patch: 「时运加成」活动弹窗（11-28 00:00 ~ 11-29 23:59）
+            # 盖在奖励页上，只有右上角 X 能关；不关的话下面的 C_REWARD 随机点永远
+            # 打在弹窗上（三个 ROI 都躲开 X），9 次后 GameTooManyClickError。
+            if self.appear_then_click(self.I_EVENT_SOUL_CLOSE, interval=1.0):
+                continue
             action_click = random.choice([self.C_WIN_1, self.C_WIN_2, self.C_WIN_3])
             if self.appear_then_click(self.I_WIN, action=action_click ,interval=0.8):
                 # 赢的那个鼓
@@ -498,6 +503,9 @@ class ScriptTask(GeneralBattle, GeneralInvite, GeneralBuff, GeneralRoom, GameUi,
                     continue
                 while 1:
                     self.screenshot()
+                    # YYS-soul-drop-event-patch: 先关「时运加成」弹窗再点奖励
+                    if self.appear_then_click(self.I_EVENT_SOUL_CLOSE, interval=1.0):
+                        continue
                     # 处理御魂溢出
                     if self.appear_then_click(self.I_OVER_GHOST):
                         continue
@@ -514,6 +522,9 @@ class ScriptTask(GeneralBattle, GeneralInvite, GeneralBuff, GeneralRoom, GameUi,
                 appear_greed_ghost = self.appear(self.I_GREED_GHOST)
                 while 1:
                     self.screenshot()
+                    # YYS-soul-drop-event-patch: 先关「时运加成」弹窗再点奖励
+                    if self.appear_then_click(self.I_EVENT_SOUL_CLOSE, interval=1.0):
+                        continue
                     # 处理御魂溢出
                     if self.appear_then_click(self.I_OVER_GHOST):
                         continue

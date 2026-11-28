@@ -149,6 +149,13 @@ class GeneralBattleAssets:
 	I_GB_CHECK_TEAM_EXIT = RuleImage(roi_front=(507,288,270,54), roi_back=(411,233,452,247), threshold=0.8, method="Template matching", file="./tasks/Component/GeneralBattle/gb/gb_gb_check_team_exit.png")
 	# 契灵结算弹窗(移植自mine) 
 	I_OVER_GHOST = RuleImage(roi_front=(697,409,89,32), roi_back=(697,409,89,32), threshold=0.8, method="Template matching", file="./tasks/Component/GeneralBattle/gb/gb_over_ghost.png")
+	# YYS-soul-drop-event-patch: 2026-11-28 00:00 起「时运加成」活动（11-28~11-29，御魂掉落种类可选）
+	# 在八岐大蛇战斗结算后弹全屏选御魂弹窗，只有右上角 X 能关。它盖住奖励页但底部
+	# 「点击屏幕继续」仍露在外面，I_REWARD 一直命中 -> C_REWARD 随机点 9 次全打在弹窗上
+	# （三个 ROI 都躲开了 X）-> GameTooManyClickError -> 重启 -> 再弹，两台号一起死。
+	# 模板取自 11-28 14:54 实机帧 x=1112..1150, y=128..164；189 张历史错误截图负样本
+	# 最高 0.5183（好友页那个 X 是 0.9335，但点掉它同样无害）。
+	I_EVENT_SOUL_CLOSE = RuleImage(roi_front=(1112,128,38,36), roi_back=(1060,90,180,100), threshold=0.8, method="Template matching", file="./tasks/Component/GeneralBattle/gb/gb_event_soul_close.png")
 
 
 	# Image Rule Assets

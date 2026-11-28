@@ -331,5 +331,14 @@
     "method": "Template matching",
     "threshold": 0.8,
     "description": "契灵结算弹窗(移植自mine)"
+  },
+  {
+    "itemName": "event_soul_close",
+    "imageName": "gb_event_soul_close.png",
+    "roiFront": "1112,128,38,36",
+    "roiBack": "1060,90,180,100",
+    "method": "Template matching",
+    "threshold": 0.8,
+    "description": "「时运加成」活动选御魂弹窗的关闭 X 按钮(2026-11-28 活动)"
   }
 ]

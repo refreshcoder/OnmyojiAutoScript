@@ -240,6 +240,12 @@ class GeneralBattle(BattleWait, GeneralBuff):
                 self.click(self.I_OVER_GHOST)
                 continue
 
+            # YYS-soul-drop-event-patch: 「时运加成」活动弹窗（11-28 00:00 ~ 11-29 23:59）
+            # 盖在奖励页上，只有右上角 X 能关。不先关掉的话下面的 C_REWARD 随机点
+            # 永远打在弹窗上（三个 ROI 都躲开了 X），9 次后 GameTooManyClickError。
+            if self.appear_then_click(self.I_EVENT_SOUL_CLOSE, interval=1.0):
+                continue
+
             # 如果出现领奖励
             action_click = random.choice([self.C_REWARD_1, self.C_REWARD_2, self.C_REWARD_3])
             if (self.appear_then_click(self.I_REWARD, action=action_click, interval=1.5) or
@@ -301,6 +307,12 @@ class GeneralBattle(BattleWait, GeneralBuff):
                 timer = Timer(20).start()
                 while 1:
                     self.screenshot()
+
+                    # YYS-soul-drop-event-patch: 「时运加成」弹窗盖在奖励页上（底部
+                    # 「点击屏幕继续」还露着，所以 I_REWARD 一直命中）。先关弹窗，
+                    # 否则 C_REWARD 随机点永远点不到那个 X。
+                    if self.appear_then_click(self.I_EVENT_SOUL_CLOSE, interval=1.0):
+                        continue
 
                     _appear_ghost, _appear_reward, _appear_gold = (
                         self.appear(self.I_GREED_GHOST, threshold=0.6),
