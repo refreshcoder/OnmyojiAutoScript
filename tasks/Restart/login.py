@@ -285,8 +285,7 @@ class LoginHandler(BaseTask, RestartAssets, GameUiAssets, GeneralBuffAssets):
                 logger.warning('Appear create account')
                 raise GameStuckError('Appear create account')
 
-            # 点击“进入游戏”速度过快会进入区服设置，同时需在检测I_LOGIN_8之前检测，因为新服图标会让I_LOGIN_8向右偏移导致永远无法检测成功
-            # 同时修复了点击位置（之前是点击I_CHARACTARS而不是左边的区域）
+            # Handle server selection before checking the rating badge because the new-server icon can shift it.
             if self.appear(self.I_CHARACTARS, interval=1):
                 logger.info('误入区服设置')
                 # https://github.com/runhey/OnmyojiAutoScript/issues/585
@@ -298,7 +297,10 @@ class LoginHandler(BaseTask, RestartAssets, GameUiAssets, GeneralBuffAssets):
             # 掉到 0.58（阈值 0.8）。它是「现在在登录页」的闸门，认不出来就一切都不做：
             # 两台号都卡在 Waiting for {'LOGIN_CHECK'}，300s 看门狗 → 重启客户端 → 又卡，
             # 每轮 634s 无限循环（09:57 / 10:08 / 10:19 号A，10:07 / 10:17 号B）。
-            if not (self.appear(self.I_LOGIN_8) or self.appear(self.I_LOGIN_8_16)):
+            # 合并后三个模板都认（8+ / 8_16 / 16）：
+            # 徽章内容与位置随客户端版本变，少认一个就又卡回 Waiting for LOGIN_CHECK。
+            # 上游 #34 用的是 I_LOGIN_16，本地用 I_LOGIN_8_16，两者并存。
+            if not (self.appear(self.I_LOGIN_8) or self.appear(self.I_LOGIN_8_16) or self.appear(self.I_LOGIN_16)):
                 # 不在登录页也不是 CG（资源校验/登录中之类）：保持上游行为干等。
                 # 开场 CG 已在上面单独处理，这里不再盲戳。
                 continue
