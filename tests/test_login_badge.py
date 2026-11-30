@@ -29,12 +29,12 @@ from tasks.Restart.assets import RestartAssets as A  # noqa: E402
 FAILS = []
 
 
-def check(name, cond):
+def check(name, cond, detail=''):
     if cond:
         print(f'  ok   {name}')
     else:
         FAILS.append(name)
-        print(f'  FAIL {name}')
+        print(f'  FAIL {name}' + (f'  ({detail})' if detail else ''))
 
 
 def template(rule):
@@ -96,8 +96,21 @@ def test_gate_accepts_either_badge():
     body = src.split('def _app_handle_login')[1]
     check('闸门同时认 I_LOGIN_8 和 I_LOGIN_8_16',
           'self.appear(self.I_LOGIN_8) or self.appear(self.I_LOGIN_8_16)' in body)
-    check('仍然保留「不在登录页就干等、不乱点」的语义',
-          'if not (self.appear(self.I_LOGIN_8) or self.appear(self.I_LOGIN_8_16)):' in body)
+    # 闸门认哪些徽章、不命中时干什么 —— 用语义断言而不是精确字符串。
+    # 合并上游后这里多了 I_LOGIN_16（上游 #34 的徽章），精确匹配会误报；
+    # 断言应该表达"意图"，不该锁死某次编辑后的排版。
+    _gate = [ln for ln in body.splitlines()
+             if ln.strip().startswith('if not (self.appear(self.I_LOGIN_8)')]
+    check('找到登录闸门', len(_gate) == 1, f'实际 {len(_gate)} 处')
+    if _gate:
+        _g = _gate[0]
+        for _badge in ('I_LOGIN_8', 'I_LOGIN_8_16', 'I_LOGIN_16'):
+            check(f'闸门认 {_badge}', f'self.{_badge}' in _g)
+        # 不命中时必须是 continue（干等），不能是点击
+        _after = body.split(_g, 1)[1]
+        _lines = [ln.strip() for ln in _after.splitlines() if ln.strip() and not ln.strip().startswith('#')]
+        check('不命中时干等（continue），不乱点', _lines and _lines[0] == 'continue',
+              f'实际下一句是 {_lines[0] if _lines else "空"}')
     # 进入游戏的点击必须在闸门之后
     check('进入游戏的点击在闸门之后',
           body.index('I_LOGIN_8_16') < body.index('O_LOGIN_ENTER_GAME_ORIGIN, interval=3'))
