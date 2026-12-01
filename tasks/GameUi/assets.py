@@ -15,6 +15,10 @@ class GameUiAssets:
 	I_PAPER_DOLL_CLOSE = RuleImage(roi_front=(1253,102,25,62), roi_back=(1238,58,40,153), threshold=0.8, method="Template matching", file="./tasks/GameUi/additional/additional_paper_doll_close.png")
 	# 庭院进入活动标志 
 	I_ACT_LIST_EXPAND = RuleImage(roi_front=(1186,141,40,41), roi_back=(1162,110,92,103), threshold=0.8, method="Template matching", file="./tasks/GameUi/additional/additional_act_list_expand.png")
+	# YYS-skip-overlay: 观战/协战加载页右上「跳过」。
+	# 活动战斗的 I_SKIP_BUTTON 是另一套皮肤（实测得分 0.29 < 0.8）→ 认不出，
+	# MAVEL 卡在这屏 27 次、每次 41s 一个循环。模板实测：同屏不同时刻 0.998、普通庭院 0.34。
+	I_SKIP_OVERLAY = RuleImage(roi_front=(1130,40,68,34), roi_back=(1090,20,170,90), threshold=0.8, method="Template matching", file="./tasks/GameUi/additional/additional_skip_overlay.png")
 
 
 	# Image Rule Assets

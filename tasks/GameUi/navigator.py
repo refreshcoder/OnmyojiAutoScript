@@ -40,6 +40,9 @@ class GameUi(BaseTask, GameUiAssets):
 
     # 全局未知页关闭动作，所有任务共享。
     DEFAULT_UNKNOWN_CLOSERS = [
+        # YYS-skip-overlay: 观战/协战加载页的「跳过」放最前 —— 它只在这一屏命中，
+        # 早试一次就能少绕一圈（原来这屏 11 个兜底全返回 None，直接判「页面未知」）。
+        GameUiAssets.I_SKIP_OVERLAY,
         GlobalGameAssets.I_UI_BACK_RED,
         GlobalGameAssets.I_CHAT_CLOSE_BUTTON,
         ActivityShikigamiAssets.I_SKIP_BUTTON,
