@@ -544,15 +544,19 @@ class RuleImage(RuleImageMallResourceMixin):
             cv2.destroyAllWindows()
         return result
 
-    def match_mean_color(self, image, color: tuple, bias=10) -> bool:
+    def match_mean_color(self, image, color: tuple, bias=10, roi: list = None) -> bool:
         """
 
         :param image:
         :param color:  rgb
         :param bias:
+        :param roi: 采样区域，默认 roi_back。注意 roi_back 在 __init__ 里被统一外扩了
+                    ROI_BACK_EXPAND 像素，标注时就贴着页签边缘的 ROI 外扩后会把边框
+                    颜色算进均值；这种场景显式传 expand_roi(roi_back, -ROI_BACK_EXPAND)
+                    还原成作者最初标定的区域。
         :return:
         """
-        image = self.corp(image)
+        image = self.corp(image, roi)
         average_color = cv2.mean(image)
         if self.debug_mode:
             logger.info(f'{self.name} average_color: {average_color}')
@@ -560,6 +564,22 @@ class RuleImage(RuleImageMallResourceMixin):
             if abs(average_color[i] - color[i]) > bias:
                 return False
         return True
+
+    def match_mean_color_unexpanded(self, image, color: tuple, bias=10) -> bool:
+        """按「标注时的原始 ROI」比较均值色。
+
+        self.roi_back 在 __init__ 里被统一外扩了 ROI_BACK_EXPAND 像素。页签这类
+        贴着描边标的 ROI 外扩后会把边缘颜色也算进均值，与常量差越过 bias 后判定
+        永远为 False（死循环点击 -> GameTooManyClickError），
+        见 tests/test_general_invite_friend_tab.py。
+
+        :param image: 截图
+        :param color: rgb
+        :param bias: 每个通道允许的偏差
+        :return:
+        """
+        roi = expand_roi(self.roi_back, -ROI_BACK_EXPAND)
+        return self.match_mean_color(image, color, bias, roi=roi)
 
     def match_brightness(
             self, image: np.array,

@@ -2,7 +2,6 @@
 # @author runhey
 # github https://github.com/runhey
 from time import sleep
-from copy import deepcopy
 from cached_property import cached_property
 
 from module.logger import logger
@@ -369,6 +368,23 @@ class SoloExploration(BaseExploration):
             elif scene == Scene.UNKNOWN:
                 continue
 
+    def _tab_selected(self, flag) -> bool:
+        """判断好友页签（好友 / 最近 / 寮友 / 跨区）是不是已经选中了。
+
+        必须按「作者最初标定的 ROI」采样：RuleImage.__init__ 会把所有 roi_back
+        统一外扩 ROI_BACK_EXPAND=2 像素（module/atom/image.py），而页签 ROI 是贴着
+        选中态胶囊边缘标的，外扩后均值会把棕色边框算进去 —— (354,126,62,21) 外扩成
+        (352,124,66,25) 后均值 (212,179,143)，与 INVITE_FLAG_ON=(227,193,153) 的
+        B 通道差 10.3 > bias=10，判定永远为 False，于是死循环点 I_FLAG_x_OFF
+        -> GameTooManyClickError -> 重启游戏 -> 任务失败。
+        （2026-12-01 12:02 八岐大蛇邀请队友界面就是这么卡死的，见
+         tests/test_general_invite_friend_tab.py）
+
+        另外「最近」页签的模板匹配余量只有 0.014（选中 1.000 / 未选中 0.786），
+        不可靠；四个页签统一比均值色。
+        """
+        return flag.match_mean_color_unexpanded(self.device.image, self.INVITE_FLAG_ON, 10)
+
     def invite_friend(self, name: str = None, find_mode: FindMode = FindMode.AUTO_FIND) -> bool:
         logger.info('Click add to invite friend')
         # 点击＋号
@@ -417,14 +433,11 @@ class SoloExploration(BaseExploration):
                 friend_class[i] = '跨区'
         logger.info(f'Friend class: {friend_class}')
 
-        # 76e2a874(#1509) 把 I_FLAG_2_ON 的 roi 改到了 tab 标签栏上方的空白区
-        # (472,82,32,11) / (454,74,56,26)，导致第 2 个 tab 的选中态永远匹配不上，
-        # while index == 1 死循环点满 10 次触发 GameTooManyClickError。
-        # 这里深拷贝一份并还原成 439be142(#1443) 的 roi，不改动原资源。
+        # 76e2a874(#1509) 把 I_FLAG_2_ON 的 roi 改到了 tab 标签栏上方的空白区，
+        # 选中态永远认不出来，while index == 1 死循环点满 10 次触发
+        # GameTooManyClickError。roi 已在 assets.py 里还原成 439be142(#1443) 的页签内区域
+        # （顺手按同一区域重截了模板），这里不再需要深拷贝绕行。
         # https://github.com/runhey/OnmyojiAutoScript/issues/1844
-        flag_2_on = deepcopy(self.I_FLAG_2_ON)
-        flag_2_on.roi_front = [471, 128, 54, 18]
-        flag_2_on.roi_back = (471, 128, 54, 18)
 
         is_select: bool = False  # 是否选中了好友
         if find_mode == FindMode.RECENT_FRIEND:
@@ -436,7 +449,7 @@ class SoloExploration(BaseExploration):
             recent_index = friend_class.index('最近')
             while recent_index == 1:
                 self.screenshot()
-                if self.appear(flag_2_on):
+                if self._tab_selected(self.I_FLAG_2_ON):
                     break
                 if self.appear_then_click(self.I_FLAG_2_OFF, interval=1):
                     continue
@@ -461,27 +474,27 @@ class SoloExploration(BaseExploration):
             # 首先切换到不同的好友列表
             while index == 0:
                 self.screenshot()
-                if self.I_FLAG_1_ON.match_mean_color(self.device.image, self.INVITE_FLAG_ON, 10):
+                if self._tab_selected(self.I_FLAG_1_ON):
                     break
-                if self.click(self.I_FLAG_1_OFF, interval=1):
+                if self.appear_then_click(self.I_FLAG_1_OFF, interval=1):
                     continue
             while index == 1:
                 self.screenshot()
-                if flag_2_on.match_mean_color(self.device.image, self.INVITE_FLAG_ON, 10):
+                if self._tab_selected(self.I_FLAG_2_ON):
                     break
-                if self.click(self.I_FLAG_2_OFF, interval=1):
+                if self.appear_then_click(self.I_FLAG_2_OFF, interval=1):
                     continue
             while index == 2:
                 self.screenshot()
-                if self.I_FLAG_3_ON.match_mean_color(self.device.image, self.INVITE_FLAG_ON, 10):
+                if self._tab_selected(self.I_FLAG_3_ON):
                     break
-                if self.click(self.I_FLAG_3_OFF, interval=1):
+                if self.appear_then_click(self.I_FLAG_3_OFF, interval=1):
                     continue
             while index == 3:
                 self.screenshot()
-                if self.I_FLAG_4_ON.match_mean_color(self.device.image, self.INVITE_FLAG_ON, 10):
+                if self._tab_selected(self.I_FLAG_4_ON):
                     break
-                if self.click(self.I_FLAG_4_OFF, interval=1):
+                if self.appear_then_click(self.I_FLAG_4_OFF, interval=1):
                     continue
 
             # 选中好友， 在这里游戏获取在线的好友并不是很快，根据不同的设备会有不同的时间，而且没有什么元素提供我们来判断

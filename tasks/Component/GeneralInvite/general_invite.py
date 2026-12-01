@@ -38,6 +38,8 @@ class GeneralInvite(BaseTask, GeneralInviteAssets):
     timer_invite = None
     timer_wait = None
     timer_emoji = None  # 等待期间如果没有操作的话，可能会导致长时间无响应报错
+    # 选中态页签（好友 / 最近 / 寮友 / 跨区）的奶油色
+    INVITE_FLAG_ON = (227, 193, 153)
 
     """
 
@@ -415,16 +417,24 @@ class GeneralInvite(BaseTask, GeneralInviteAssets):
             if is_select:
                 continue
             # 首先切换到不同的好友列表
-            INVITE_FLAG_ON = (227, 193, 153)
+            # 这里不要用 mean_color 判「好友」页签：match_mean_color 取的是 roi_back
+            # （RuleImage 会把 roi 外扩 ROI_BACK_EXPAND=2 像素），(354,126,62,21)
+            # 外扩后 (352,124,66,25) 已经含进页签的棕边，均值 (213,179,143)，
+            # 与 (227,193,153) 的 B 通道差 10.3 > bias=10，判断永远为 False，
+            # 于是无限点 I_FLAG_1_OFF 触发 GameTooManyClickError -> 重启游戏 -> 任务失败。
+            # 模板匹配实测 0.93（阈值 0.8），未选中时 I_FLAG_1_OFF 仅 0.43，区分度足够。
             while index == 0:
                 self.screenshot()
-                if self.I_FLAG_1_ON.match_mean_color(self.device.image, INVITE_FLAG_ON, 10):
+                if self.appear(self.I_FLAG_1_ON):
                     break
-                if self.click(self.I_FLAG_1_OFF, interval=1):
+                if self.appear_then_click(self.I_FLAG_1_OFF, interval=1):
                     continue
+            # 「最近」不能走模板匹配：roi 已按 #1844 还原成页签内区域 (471,128,54,18)，
+            # 但选中态自匹配 1.000、未选中 0.786，离 threshold=0.8 只剩 0.014 余量，
+            # 而均值色选中 (224,189,149) / 未选中 (154,104,77) 差得很开，所以这里比均值色。
             while index == 1:
                 self.screenshot()
-                if self.appear(self.I_FLAG_2_ON):
+                if self.I_FLAG_2_ON.match_mean_color_unexpanded(self.device.image, self.INVITE_FLAG_ON, 10):
                     break
                 if self.appear_then_click(self.I_FLAG_2_OFF, interval=1):
                     continue

@@ -53,8 +53,11 @@ class GeneralInviteAssets:
 	I_FLAG_1_ON = RuleImage(roi_front=(354,126,62,21), roi_back=(354,126,62,21), threshold=0.8, method="Template matching", file="./tasks/Component/GeneralInvite/gi/gi_flag_1_on.png")
 	# description 
 	I_FLAG_1_OFF = RuleImage(roi_front=(353,126,58,22), roi_back=(353,126,58,22), threshold=0.8, method="Template matching", file="./tasks/Component/GeneralInvite/gi/gi_flag_1_off.png")
-	# description 
-	I_FLAG_2_ON = RuleImage(roi_front=(472,82,32,11), roi_back=(454,74,56,26), threshold=0.8, method="Template matching", file="./tasks/Component/GeneralInvite/gi/gi_flag_2_on.png")
+	# 76e2a874(#1509) 曾把 I_FLAG_2_ON 的 roi 改到页签栏上方空白区 (472,82,32,11) / (454,74,56,26)，
+	# 导致「最近」选中态永远认不出来 -> 死循环点 I_FLAG_2_OFF。
+	# 这里还原成 439be142(#1443) 的页签内区域，并按同一区域重截 gi_flag_2_on.png。
+	# https://github.com/runhey/OnmyojiAutoScript/issues/1844
+	I_FLAG_2_ON = RuleImage(roi_front=(471,128,54,18), roi_back=(471,128,54,18), threshold=0.8, method="Template matching", file="./tasks/Component/GeneralInvite/gi/gi_flag_2_on.png")
 	# description 
 	I_FLAG_2_OFF = RuleImage(roi_front=(469,127,58,21), roi_back=(469,127,58,21), threshold=0.8, method="Template matching", file="./tasks/Component/GeneralInvite/gi/gi_flag_2_off.png")
 	# description 
