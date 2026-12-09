@@ -20,6 +20,12 @@ class GameUiAssets:
 	# MAVEL 卡在这屏 27 次、每次 41s 一个循环。模板实测：同屏不同时刻 0.998、普通庭院 0.34。
 	I_SKIP_OVERLAY = RuleImage(roi_front=(1130,40,68,34), roi_back=(1090,20,170,90), threshold=0.8, method="Template matching", file="./tasks/GameUi/additional/additional_skip_overlay.png")
 
+	# YYS-auto-finish-back: 自动挑战/探索结束后的「探索完成」结算弹窗。
+	# 这屏不属于任何已注册页面 -> 页面未知 -> 连点返回 -> GameTooManyClickError
+	# （12-09 17:02/17:05/17:07 MAVEL 连卡三次）。左上角「返回庭院」是唯一出口；
+	# 模板实测：同一弹窗不同时刻 1.0，普通庭院/其它弹窗 0.29。
+	I_AUTO_FINISH_BACK = RuleImage(roi_front=(90,20,130,35), roi_back=(60,0,260,80), threshold=0.8, method="Template matching", file="./tasks/GameUi/additional/additional_auto_finish_back.png")
+
 
 	# Image Rule Assets
 	# 商店弹窗红色关闭 

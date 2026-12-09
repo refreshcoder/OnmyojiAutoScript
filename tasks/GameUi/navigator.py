@@ -40,6 +40,10 @@ class GameUi(BaseTask, GameUiAssets):
 
     # 全局未知页关闭动作，所有任务共享。
     DEFAULT_UNKNOWN_CLOSERS = [
+        # YYS-auto-finish-back: 「探索完成」结算弹窗（自动挑战结束时出现）。
+        # 它不属于任何页面 -> 页面未知 -> 连点返回 -> 12-09 连续三次
+        # GameTooManyClickError。左上角「返回庭院」点一下就能回到庭院。
+        GameUiAssets.I_AUTO_FINISH_BACK,
         # YYS-skip-overlay: 观战/协战加载页的「跳过」放最前 —— 它只在这一屏命中，
         # 早试一次就能少绕一圈（原来这屏 11 个兜底全返回 None，直接判「页面未知」）。
         GameUiAssets.I_SKIP_OVERLAY,
