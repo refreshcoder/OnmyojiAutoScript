@@ -350,6 +350,12 @@ class GeneralInvite(BaseTask, GeneralInviteAssets):
                 break
             if self.appear_then_click(self.I_ADD_2, interval=1):
                 continue
+            if self.is_in_room(False) and self.room_type == RoomType.NORMAL_3:
+                if not self.appear(self.I_ADD_1) and not self.appear(self.I_ADD_2):
+                    logger.info('Room filled while preparing another invitation')
+                    return True
+                if self.appear_then_click(self.I_ADD_1, interval=1):
+                    continue
             if self.appear_then_click(self.I_ADD_5_4, interval=1):
                 continue
             if self.appear_then_click(self.I_ADD_SEA, interval=1):
@@ -394,7 +400,7 @@ class GeneralInvite(BaseTask, GeneralInviteAssets):
             recent_index = friend_class.index('最近')
             while recent_index == 1:
                 self.screenshot()
-                if self.appear(self.I_FLAG_2_ON):
+                if self.I_FLAG_2_ON.match_mean_color(self.device.image, self.I_FLAG_2_ON.mean_color, 10):
                     break
                 if self.appear_then_click(self.I_FLAG_2_OFF, interval=1):
                     continue
@@ -417,10 +423,9 @@ class GeneralInvite(BaseTask, GeneralInviteAssets):
             if is_select:
                 continue
             # 首先切换到不同的好友列表
-            # 这里不要用 mean_color 判「好友」页签：match_mean_color 取的是 roi_back
-            # （RuleImage 会把 roi 外扩 ROI_BACK_EXPAND=2 像素），(354,126,62,21)
-            # 外扩后 (352,124,66,25) 已经含进页签的棕边，均值 (213,179,143)，
-            # 与 (227,193,153) 的 B 通道差 10.3 > bias=10，判断永远为 False，
+            # 这里不要用均值色判「好友」页签：RuleImage 会把 roi_back 外扩 ROI_BACK_EXPAND=2
+            # 像素，(354,126,62,21) 外扩后 (352,124,66,25) 已经含进页签的棕边，均值
+            # (213,179,143)，与 (227,193,153) 的 B 通道差 10.3 > bias=10，判断永远为 False，
             # 于是无限点 I_FLAG_1_OFF 触发 GameTooManyClickError -> 重启游戏 -> 任务失败。
             # 模板匹配实测 0.93（阈值 0.8），未选中时 I_FLAG_1_OFF 仅 0.43，区分度足够。
             while index == 0:

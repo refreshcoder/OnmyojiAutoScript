@@ -544,22 +544,28 @@ class RuleImage(RuleImageMallResourceMixin):
             cv2.destroyAllWindows()
         return result
 
+    @cached_property
+    def mean_color(self) -> tuple:
+        """模板自身的均值色（上游 #40）：拿它当目标色比常量更抗换皮。"""
+        return tuple(cv2.mean(self.image)[:3])
+
     def match_mean_color(self, image, color: tuple, bias=10, roi: list = None) -> bool:
         """
 
         :param image:
         :param color:  rgb
         :param bias:
-        :param roi: 采样区域，默认 roi_back。注意 roi_back 在 __init__ 里被统一外扩了
-                    ROI_BACK_EXPAND 像素，标注时就贴着页签边缘的 ROI 外扩后会把边框
-                    颜色算进均值；这种场景显式传 expand_roi(roi_back, -ROI_BACK_EXPAND)
-                    还原成作者最初标定的区域。
+        :param roi: 采样区域。缺省用 roi_front（与上游 #40 一致）。
+                    注意 roi_back 在 __init__ 里被统一外扩了 ROI_BACK_EXPAND 像素，
+                    标注时就贴着页签边缘的 ROI 外扩后会把边框颜色算进均值；
+                    这种场景显式传 expand_roi(roi_back, -ROI_BACK_EXPAND)
+                    还原成作者最初标定的区域，或直接用 match_mean_color_unexpanded()。
         :return:
         """
-        image = self.corp(image, roi)
+        image = self.corp(image, roi) if roi is not None else self.corp(image, self.roi_front)
         average_color = cv2.mean(image)
         if self.debug_mode:
-            logger.info(f'{self.name} average_color: {average_color}')
+            logger.info(f'{self.name} average_color: {average_color}, template: {color}, bias: {bias}')
         for i in range(3):
             if abs(average_color[i] - color[i]) > bias:
                 return False

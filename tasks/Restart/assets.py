@@ -142,6 +142,10 @@ class RestartAssets:
 	I_EARLY_SERVER_CANCEL = RuleImage(roi_front=(435,404,172,56), roi_back=(435,404,172,56), threshold=0.8, method="Template matching", file="./tasks/Restart/login/login_early_server_cancel.png")
 	# 庭院卷轴收起状态标志(移植自mine) 
 	I_LOGIN_COURTYARD = RuleImage(roi_front=(40,640,100,50), roi_back=(40,640,100,50), threshold=0.8, method="Template matching", file="./tasks/Restart/login/login_courtyard.png")
+	# 暂不更新 
+	I_UPDATE_LATER = RuleImage(roi_front=(449,429,166,56), roi_back=(419,414,227,86), threshold=0.8, method="Template matching", file="./tasks/Restart/login/login_update_later.png")
+	# 后台更新 
+	I_UPDATE_BACKGROUND = RuleImage(roi_front=(671,430,166,56), roi_back=(643,415,227,86), threshold=0.8, method="Template matching", file="./tasks/Restart/login/login_update_background.png")
 
 
 	# Ocr Rule Assets

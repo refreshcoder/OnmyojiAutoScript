@@ -96,7 +96,7 @@ class ScriptTask(WQExplore, SecretScriptTask, WantedQuestsAssets):
             cu, re, total, area = self.find_wq(self.device.image)
             logger.info(f"find_wq result: current {cu} remain {re} total {total} area {area}")
             if re == -2:
-                logger.info("only completed wanted quests remained")
+                logger.info("no actionable wanted quests remained")
                 break
             if re == -1:
                 error_count += 1
@@ -688,6 +688,8 @@ class ScriptTask(WQExplore, SecretScriptTask, WantedQuestsAssets):
         # 本轮的已放弃行（见 execute_mission），按“可返回的行”计数跳过
         # shortcut: 顺序计数，列表若在本轮中途整体刷新可能跳错行；真出现再改成按行文本匹配
         skip = self.wq_skip_count
+        mystery_monster_remained = False
+        fallback_area = None
         for index, res in enumerate(res_list):
             if reg_fengyin.match(res.ocr_text):
                 continue
@@ -696,8 +698,15 @@ class ScriptTask(WQExplore, SecretScriptTask, WantedQuestsAssets):
             if reg_other.search(res.ocr_text):
                 continue
             if (match := reg_progress.match(res.ocr_text)):
+                # 先消耗“已放弃行”的跳过计数，再走上游的神秘妖怪判断：
+                # execute_mission 放弃掉的那一行通常正是这里『??』的神秘妖怪行，
+                # 两个判断都 continue，若顺序反过来，计数不会递减，下次会错跳一行真正的可打任务。
+                if skip > 0:
+                    skip -= 1
+                    continue
                 if index > 0 and reg_mystery_monster.fullmatch(res_list[index - 1].ocr_text.strip()):
                     logger.info('Skip wanted quest for mystery monster')
+                    mystery_monster_remained = True
                     continue
                 spliter_index = match.start(2)
                 xywh = calc_xywh(res.box)
@@ -715,9 +724,6 @@ class ScriptTask(WQExplore, SecretScriptTask, WantedQuestsAssets):
                     # 该任务已完成，一般是悬赏任务，邀请人没有做导致的
                     completed_only = True
                     continue
-                if skip > 0:
-                    skip -= 1
-                    continue
                 return cu, re, total, xywh
             # 例如：1414 66 1212
             if reg_XX.match(res.ocr_text):
@@ -725,8 +731,14 @@ class ScriptTask(WQExplore, SecretScriptTask, WantedQuestsAssets):
             # 什么都没匹配上，判断上一个识别结果如果为悬赏封印，那么认为该识别结果错误，尝试执行一次
             last_index = (index - 1) if index > 0 else 0
             if reg_fengyin.match(res_list[last_index].ocr_text):
-                return 0, 1, 3, calc_xywh(res_list[last_index].box)
+                if fallback_area is None:
+                    fallback_area = calc_xywh(res_list[last_index].box)
 
+        if mystery_monster_remained:
+            logger.info('No actionable wanted quests remain; skip mystery monster')
+            return -2, -2, -2, [0, 0, 0, 0]
+        if fallback_area is not None:
+            return 0, 1, 3, fallback_area
         if completed_only:
             return -2, -2, -2, [0, 0, 0, 0]
         return -1, -1, -1, [0, 0, 0, 0]

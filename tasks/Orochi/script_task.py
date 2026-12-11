@@ -2,7 +2,8 @@
 # @author runhey
 # github https://github.com/runhey
 import random
-from time import sleep
+import re
+from time import monotonic, sleep
 from datetime import time, datetime, timedelta
 
 from tasks.Component.GeneralBattle.general_battle import GeneralBattle
@@ -16,6 +17,7 @@ from tasks.Orochi.assets import OrochiAssets
 from tasks.Orochi.page import page_orochi
 from tasks.Orochi.config import Orochi, UserStatus, Layer
 from tasks.TrueOrochi.assets import TrueOrochiAssets
+from module.atom.ocr import RuleOcr
 from module.logger import logger
 from module.base.timer import Timer
 from module.exception import TaskEnd
@@ -40,6 +42,11 @@ class ScriptTask(GeneralBattle, GeneralInvite, GeneralBuff, GeneralRoom, GameUi,
     MEMBER_NO_LEADER_SECONDS = MEMBER_NO_LEADER_SECONDS
     MEMBER_RETRY_MINUTES = MEMBER_RETRY_MINUTES
     MEMBER_NOTIFY_INTERVAL = MEMBER_NOTIFY_INTERVAL
+
+    O_BATTLE_CLOCK = RuleOcr(
+        roi=(1174, 52, 49, 26), area=(1174, 52, 49, 26),
+        mode="Single", method="Default", keyword="", name="orochi_battle_clock",
+    )
 
     def run(self) -> bool:
         # 御魂切换方式一
@@ -482,8 +489,24 @@ class ScriptTask(GeneralBattle, GeneralInvite, GeneralBuff, GeneralRoom, GameUi,
         self.C_REWARD_3.name = 'C_REWARD'
         # 战斗过程 随机点击和滑动 防封
         logger.info("Start battle process")
+        next_clock_check = 0.0
+        previous_battle_seconds = None
         while 1:
             self.screenshot()
+            # 用战斗内倒计时刷新卡死计时器（上游），战斗真的卡住时倒计时不动，仍然会超时。
+            now = monotonic()
+            if now >= next_clock_check:
+                next_clock_check = now + 10
+                clock = self.O_BATTLE_CLOCK.ocr(self.device.image) or ""
+                match = re.fullmatch(r"([0-9]{1,2}):([0-5][0-9])", clock.replace("：", ":").replace(" ", ""))
+                if match:
+                    minutes, seconds = map(int, match.groups())
+                    battle_seconds = minutes * 60 + seconds
+                    # Refresh only on plausible forward movement so a frozen screen still times out.
+                    if previous_battle_seconds is not None and 0 < battle_seconds - previous_battle_seconds <= 35:
+                        self.device.stuck_timer.reset()
+                        self.device.stuck_timer_long.reset()
+                    previous_battle_seconds = battle_seconds
             # YYS-soul-drop-event-patch: 「时运加成」活动弹窗（11-28 00:00 ~ 11-29 23:59）
             # 盖在奖励页上，只有右上角 X 能关；不关的话下面的 C_REWARD 随机点永远
             # 打在弹窗上（三个 ROI 都躲开 X），9 次后 GameTooManyClickError。

@@ -48,6 +48,7 @@ class GameUi(BaseTask, GameUiAssets):
         # 早试一次就能少绕一圈（原来这屏 11 个兜底全返回 None，直接判「页面未知」）。
         GameUiAssets.I_SKIP_OVERLAY,
         GlobalGameAssets.I_UI_BACK_RED,
+        GlobalGameAssets.I_UI_BACK_GRAY,
         GlobalGameAssets.I_CHAT_CLOSE_BUTTON,
         ActivityShikigamiAssets.I_SKIP_BUTTON,
         GlobalGameAssets.I_UI_CONFIRM_SAMLL,

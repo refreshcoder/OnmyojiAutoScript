@@ -7,7 +7,7 @@ from module.device.pkg_resources import get_distribution
 # Just avoid being removed by import optimization
 _ = get_distribution
 
-from module.device.env import IS_WINDOWS
+from module.device.env import IS_MACINTOSH, IS_WINDOWS
 from module.base.timer import Timer
 from module.config.utils import get_server_next_update
 from module.device.app_control import AppControl
@@ -17,10 +17,46 @@ if IS_WINDOWS:
 else:
     class DesktopDevice:
         # YYS-linux-guard: 上游 navigator.close_unknown_pages 无条件调用它，模拟器模式恒为 False
-        # （对齐 desktop_device.app_lost_login 的语义：只有桌面客户端掉回登录态才算）
-        def app_lost_login(self) -> bool:
+        # （对齐 desktop_device.app_lost_login 的语义：只有桌面客户端掉回登录态才算；
+        #   上游 #34 的实现里非 macOS 也是直接 return False，这里保留注释说明原因。）
+        _desktop_login_done = True
+
+        def _desktop_ensure_launched(self) -> bool:
             return False
 
+        def app_lost_login(self) -> bool:
+            if not IS_MACINTOSH:
+                return False
+            img = getattr(self, 'image', None)
+            if img is None:
+                return False
+            try:
+                from tasks.Restart.assets import RestartAssets
+                if RestartAssets.I_LOGIN_8.match(img) or RestartAssets.I_LOGIN_16.match(img):
+                    logger.warning('Detected login title screen (age badge), delegating to Restart to enter game')
+                    return True
+                txt = RestartAssets.O_LOGIN_ENTER_GAME_ORIGIN.ocr(img)
+                if isinstance(txt, str) and '进入' in txt:
+                    logger.warning(f'Detected login screen button ({txt}), delegating to Restart to enter game')
+                    return True
+            except Exception:
+                pass
+            return False
+
+        def desktop_mark_logged_in(self) -> None:
+            self._desktop_login_done = True
+
+        def desktop_mark_logged_out(self) -> None:
+            self._desktop_login_done = False
+
+        def _init_desktop(self) -> None:
+            pass
+
+        def desktop_window_exists(self) -> bool:
+            return False
+
+        def find_desktop_login_popup(self) -> int:
+            return 0
 from module.device.platform2 import Platform
 from module.device.screenshot import Screenshot
 from module.exception import (GameNotRunningError,
@@ -71,7 +107,7 @@ class Device(DesktopDevice, Platform, Screenshot, Control, AppControl):
             return
 
         # Auto-fill emulator info
-        if IS_WINDOWS and self.config.script.device.emulatorinfo_type == 'auto':
+        if (IS_WINDOWS or IS_MACINTOSH) and self.config.script.device.emulatorinfo_type == 'auto':
             _ = self.emulator_instance
 
         self.screenshot_interval_set()
