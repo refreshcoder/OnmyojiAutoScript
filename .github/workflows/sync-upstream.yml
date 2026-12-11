@@ -1,0 +1,229 @@
+name: Sync Upstream
+
+# 手动触发：从上游仓库拉取指定分支，并合并进本仓库的目标分支。
+#
+# 使用方式：Actions → Sync Upstream → Run workflow
+#   1. 按需修改上游仓库 / 上游分支 / 目标分支
+#   2. 选择合并方式（merge 保留上游历史，squash 压成一个提交）
+#   3. 选择结果处理方式（push 直接推送 / pr 新建分支并开 PR）
+#
+# 关于凭据：
+#   - 默认使用 GITHUB_TOKEN。若目标分支有保护规则（不允许 GITHUB_TOKEN 推送），
+#     请在 Settings → Secrets 里配置 SYNC_PUSH_TOKEN（或已有的 SYNC_PR_TOKEN），
+#     一个具备 contents:write 的 PAT 即可自动接管。
+#   - 上游仓库需为公开仓库；私有上游请把上面的 token 换成有读权限的 PAT。
+#
+# 冲突处理：检测到冲突时 workflow 会中止合并（本地不落盘冲突标记）并失败，
+# 同时在 Summary 里列出冲突文件；此时在本地手工同步一次即可，脚本下次会继续工作。
+
+on:
+  workflow_dispatch:
+    inputs:
+      upstream_repository:
+        description: '上游仓库（owner/repo）'
+        type: string
+        required: true
+        default: 'nearaura/OnmyojiAutoScript'
+      upstream_branch:
+        description: '上游分支'
+        type: string
+        required: true
+        default: 'dev'
+      target_branch:
+        description: '合并到本仓库的哪个分支'
+        type: string
+        required: true
+        default: 'local-patches'
+      merge_method:
+        description: '合并方式'
+        type: choice
+        required: true
+        default: 'merge'
+        options:
+          - merge
+          - squash
+      push_mode:
+        description: '结果处理：push 直接推送 / pr 新建分支并开 PR'
+        type: choice
+        required: true
+        default: 'push'
+        options:
+          - push
+          - pr
+      backup_branch:
+        description: '推送前创建备份分支 backup-pre-sync-<时间戳>'
+        type: boolean
+        required: true
+        default: true
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Merge upstream into target
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      UPSTREAM_REPO: ${{ inputs.upstream_repository }}
+      UPSTREAM_BRANCH: ${{ inputs.upstream_branch }}
+      TARGET_BRANCH: ${{ inputs.target_branch }}
+      MERGE_METHOD: ${{ inputs.merge_method }}
+      PUSH_MODE: ${{ inputs.push_mode }}
+      MAKE_BACKUP: ${{ inputs.backup_branch }}
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ secrets.SYNC_PUSH_TOKEN || secrets.SYNC_PR_TOKEN || secrets.GITHUB_TOKEN }}
+      TZ: Asia/Shanghai
+    steps:
+      - name: Validate inputs
+        run: |
+          set -euo pipefail
+          if [[ ! "${UPSTREAM_REPO}" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]]; then
+            echo "::error::upstream_repository 需形如 owner/repo，收到：${UPSTREAM_REPO}"
+            exit 1
+          fi
+          for ref in "${UPSTREAM_BRANCH}" "${TARGET_BRANCH}"; do
+            if [[ ! "${ref}" =~ ^[A-Za-z0-9._/-]+$ ]]; then
+              echo "::error::分支名不合法：${ref}"
+              exit 1
+            fi
+          done
+          echo "上游：${UPSTREAM_REPO}:${UPSTREAM_BRANCH} → 本仓库：${TARGET_BRANCH}（${MERGE_METHOD} / ${PUSH_MODE}）"
+
+      - name: Checkout target branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.target_branch }}
+          fetch-depth: 0
+          token: ${{ secrets.SYNC_PUSH_TOKEN || secrets.SYNC_PR_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Fetch upstream
+        id: fetch
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git remote remove upstream 2>/dev/null || true
+          git remote add upstream "https://github.com/${UPSTREAM_REPO}.git"
+          git fetch --no-tags upstream "${UPSTREAM_BRANCH}:refs/remotes/upstream/${UPSTREAM_BRANCH}"
+
+          read -r ahead behind <<<"$(git rev-list --left-right --count "HEAD...upstream/${UPSTREAM_BRANCH}")"
+          echo "本地独有提交：${ahead}；上游新增提交：${behind}"
+          echo "ahead=${ahead}" >>"$GITHUB_OUTPUT"
+          echo "behind=${behind}" >>"$GITHUB_OUTPUT"
+          echo "head_before=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"
+
+          if [ "${behind}" -eq 0 ]; then
+            echo "up_to_date=true" >>"$GITHUB_OUTPUT"
+            echo "上游 ${UPSTREAM_REPO}:${UPSTREAM_BRANCH} 没有新提交，${TARGET_BRANCH} 已是最新。"
+          else
+            echo "up_to_date=false" >>"$GITHUB_OUTPUT"
+          fi
+
+      - name: Push backup branch
+        if: steps.fetch.outputs.up_to_date == 'false' && inputs.backup_branch
+        run: |
+          set -euo pipefail
+          BACKUP="backup-pre-sync-$(date +%Y%m%d-%H%M%S)"
+          git branch "${BACKUP}" HEAD
+          git push origin "${BACKUP}"
+          echo "已创建备份分支：${BACKUP}" >>"$GITHUB_STEP_SUMMARY"
+
+      - name: Merge upstream
+        id: merge
+        if: steps.fetch.outputs.up_to_date == 'false'
+        run: |
+          set -euo pipefail
+          SHORT_UPSTREAM="${UPSTREAM_REPO##*/}"
+          MSG="chore(sync): 合并上游 ${UPSTREAM_REPO}@${UPSTREAM_BRANCH} 到 ${TARGET_BRANCH}"
+
+          if [ "${PUSH_MODE}" = "pr" ]; then
+            SYNC_BRANCH="sync/${SHORT_UPSTREAM}-${UPSTREAM_BRANCH}-$(date +%Y%m%d-%H%M%S)"
+            git switch -c "${SYNC_BRANCH}"
+            echo "sync_branch=${SYNC_BRANCH}" >>"$GITHUB_OUTPUT"
+          fi
+
+          # 先记录本次会带进来的上游提交，冲突时也能看清楚范围
+          git log --no-merges --pretty='- %h %s' "HEAD..upstream/${UPSTREAM_BRANCH}" > /tmp/incoming.txt || true
+
+          merge_failed=0
+          if [ "${MERGE_METHOD}" = "squash" ]; then
+            git merge --squash "upstream/${UPSTREAM_BRANCH}" || merge_failed=1
+            if [ "${merge_failed}" -eq 0 ]; then
+              if git diff --cached --quiet; then
+                echo "上游提交没有带来任何改动（可能已存在），跳过提交。"
+                echo "empty=true" >>"$GITHUB_OUTPUT"
+              else
+                git commit -m "${MSG}（squash）"
+              fi
+            fi
+          else
+            git merge --no-ff --no-edit -m "${MSG}" "upstream/${UPSTREAM_BRANCH}" || merge_failed=1
+          fi
+
+          if [ "${merge_failed}" -ne 0 ]; then
+            CONFLICTS="$(git diff --name-only --diff-filter=U || true)"
+            git merge --abort 2>/dev/null || git reset --hard HEAD
+            {
+              echo "## 合并冲突：${UPSTREAM_REPO}:${UPSTREAM_BRANCH} → ${TARGET_BRANCH}"
+              echo ""
+              echo "已中止合并，远端分支未被修改。冲突文件："
+              echo '```'
+              echo "${CONFLICTS}"
+              echo '```'
+              echo ""
+              echo "上游待合并的提交（前 50 条）："
+              echo '```'
+              head -50 /tmp/incoming.txt
+              echo '```'
+              echo ""
+              echo "建议在本地执行："
+              echo '```bash'
+              echo "git fetch upstream ${UPSTREAM_BRANCH}"
+              echo "git switch ${TARGET_BRANCH}"
+              echo "git merge upstream/${UPSTREAM_BRANCH}"
+              echo '```'
+              echo "解决冲突并推送后，再触发本 workflow 应可自动完成。"
+            } >>"$GITHUB_STEP_SUMMARY"
+            echo "::error::合并 ${UPSTREAM_REPO}:${UPSTREAM_BRANCH} 到 ${TARGET_BRANCH} 时发生冲突，已中止。冲突文件见 Job Summary。"
+            exit 1
+          fi
+
+          echo "head_after=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"
+          {
+            echo "## 已合并 ${UPSTREAM_REPO}:${UPSTREAM_BRANCH} → ${TARGET_BRANCH}"
+            echo ""
+            echo "- 方式：\`${MERGE_METHOD}\` / \`${PUSH_MODE}\`"
+            echo "- 合并前 HEAD：\`${{ steps.fetch.outputs.head_before }}\`"
+            echo "- 合并后 HEAD：\`$(git rev-parse HEAD)\`"
+            echo ""
+            echo "本次带入的上游提交："
+            echo '```'
+            head -50 /tmp/incoming.txt
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+
+      - name: Push result
+        if: steps.fetch.outputs.up_to_date == 'false' && steps.merge.outputs.empty != 'true'
+        run: |
+          set -euo pipefail
+          if [ "${PUSH_MODE}" = "pr" ]; then
+            git push -u origin "${{ steps.merge.outputs.sync_branch }}"
+            gh pr create \
+              --base "${TARGET_BRANCH}" \
+              --head "${{ steps.merge.outputs.sync_branch }}" \
+              --title "chore(sync): 同步上游 ${UPSTREAM_REPO}:${UPSTREAM_BRANCH}" \
+              --body "由 Sync Upstream workflow 自动生成：把 \`${UPSTREAM_REPO}:${UPSTREAM_BRANCH}\` 合并进 \`${TARGET_BRANCH}\`。"
+          else
+            git push origin "HEAD:${TARGET_BRANCH}"
+            echo "已推送 \`$(git rev-parse --short "${{ steps.fetch.outputs.head_before }}")..$(git rev-parse --short HEAD)\` 到 ${TARGET_BRANCH}" >>"$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Nothing to do
+        if: steps.fetch.outputs.up_to_date == 'true'
+        run: echo "上游无新提交，未做任何改动。" >>"$GITHUB_STEP_SUMMARY"
